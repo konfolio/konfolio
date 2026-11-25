@@ -251,6 +251,7 @@ export default function Navbar() {
                   widthClass="w-[60px]"
                 />
 
+                <NavItem href="/upgrade" label="Upgrade" active={isUpgradeActive} widthClass="w-[70px]" />
                 <SupportLink />
               </>
             ) : showSignedOutUI ? (
@@ -262,6 +263,7 @@ export default function Navbar() {
                   widthClass="w-[62px]"
                 />
 
+                <NavItem href="/upgrade" label="Upgrade" active={isUpgradeActive} widthClass="w-[70px]" />
                 <SupportLink />
               </>
             ) : (
