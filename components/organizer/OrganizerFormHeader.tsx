@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Order, StatusFilter } from "./ApplicationsTable";
 
 type FormMeta = {
@@ -9,6 +9,12 @@ type FormMeta = {
   title?: string | null;
   status?: string | null;
   organizer_id?: string | null;
+};
+
+export type PortfolioHeaderControls = {
+  onBack: () => void;
+  applicant: ReactNode;
+  navigation: ReactNode;
 };
 
 type NoticeDateField = { key: string; label: string };
@@ -43,6 +49,7 @@ function statusChipLabel(value: StatusFilter) {
 export default function OrganizerFormHeader({
   formId,
   appCount,
+  portfolio,
   statusFilter,
   onStatusFilterChange,
   searchQuery,
@@ -61,6 +68,7 @@ export default function OrganizerFormHeader({
 }: {
   formId: string;
   appCount: number;
+  portfolio?: PortfolioHeaderControls;
   statusFilter: StatusFilter;
   onStatusFilterChange: (value: StatusFilter) => void;
   searchQuery: string;
@@ -167,20 +175,38 @@ export default function OrganizerFormHeader({
   const hasActiveFilters = activeChips.length > 0 || order !== "time_submitted";
 
   return (
-    <div className="mb-2 shrink-0 border-b border-zinc-100 py-2 sm:py-3">
+    <div className="relative z-10 mb-2 shrink-0 border-b border-zinc-100 py-2 sm:py-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div className="flex min-w-0 items-start gap-3">
           <button
             className="mt-0.5 shrink-0 text-zinc-500 hover:text-zinc-800"
-            aria-label="Back"
-            onClick={() => window.history.back()}
+            aria-label={portfolio ? "Back to applications list" : "Back"}
+            title={portfolio ? "Back to applications list" : undefined}
+            onClick={portfolio?.onBack ?? (() => window.history.back())}
           >
             ←
           </button>
 
           <div className="min-w-0">
-            <div className="truncate text-xl font-semibold leading-tight" title={form?.title ?? undefined}>
-              {loading ? "Loading..." : form?.title || "Untitled Form"}
+            <div className="flex min-w-0 items-center gap-2">
+              {portfolio ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={portfolio.onBack}
+                    title="Back to applications list"
+                    className="min-w-0 truncate text-left text-xl font-semibold leading-tight hover:underline"
+                  >
+                    {loading ? "Loading..." : form?.title || "Untitled Form"}
+                  </button>
+                  <span aria-hidden="true" className="text-zinc-400">/</span>
+                  {portfolio.applicant}
+                </>
+              ) : (
+                <div className="truncate text-xl font-semibold leading-tight" title={form?.title ?? undefined}>
+                  {loading ? "Loading..." : form?.title || "Untitled Form"}
+                </div>
+              )}
             </div>
 
             <div className="mt-0.5 flex items-center gap-3 whitespace-nowrap text-xs text-zinc-500 sm:text-sm">
@@ -210,6 +236,7 @@ export default function OrganizerFormHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+          {portfolio?.navigation}
           <div className="relative">
             <input
               placeholder="Search applicants"
