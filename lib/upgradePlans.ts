@@ -24,7 +24,7 @@ export type Plan = {
 };
 
 const organizerAddOns: AddOn[] = [
-  { label: "100 permanent application space", price: "$9.99" },
+  { label: "100 permanent application space", price: "$9.99", href: "/checkout?addon=application-space" },
   { label: "Customized portfolio template", price: "$73.99", href: "/custom-template" },
 ];
 
