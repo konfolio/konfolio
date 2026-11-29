@@ -39,7 +39,7 @@ export function QuantityStepper({ value, onChange, label, min = 0, max = 99 }: Q
         aria-label={`Remove one ${label}`}
         disabled={value <= min}
         onClick={() => onChange(value - 1)}
-        className="size-6 text-black hover:opacity-80 disabled:cursor-not-allowed disabled:text-[#d3d3d3]"
+        className="size-6 text-black hover:opacity-80 disabled:cursor-not-allowed disabled:text-[#999999]"
       >
         <MinusCircleIcon />
       </button>
@@ -51,7 +51,7 @@ export function QuantityStepper({ value, onChange, label, min = 0, max = 99 }: Q
         aria-label={`Add one ${label}`}
         disabled={value >= max}
         onClick={() => onChange(value + 1)}
-        className="size-6 text-black hover:opacity-80 disabled:cursor-not-allowed disabled:text-[#d3d3d3]"
+        className="size-6 text-black hover:opacity-80 disabled:cursor-not-allowed disabled:text-[#999999]"
       >
         <AddCircleIcon />
       </button>
@@ -100,15 +100,15 @@ export function SelectField({ hint, children, ...props }: SelectFieldProps) {
     <div className="relative w-full">
       <select
         {...props}
-        className={`h-11 w-full cursor-pointer appearance-none rounded-[15px] border-[0.5px] border-[#d3d3d3] bg-white pl-5 text-sub ${
+        className={`h-11 w-full cursor-pointer appearance-none rounded-[15px] border-[0.5px] border-[#999999] bg-white pl-5 text-sub ${
           hint ? "pr-[130px]" : "pr-[59px]"
-        } ${isPlaceholder ? "text-[#d3d3d3]" : "text-black"}`}
+        } ${isPlaceholder ? "text-[#999999]" : "text-black"}`}
       >
         {children}
       </select>
       <div className="pointer-events-none absolute inset-y-0 right-5 flex items-center gap-[15px]">
-        {hint && <span className="text-body text-[#d3d3d3]">{hint}</span>}
-        <ArrowDown />
+        {hint && <span className="text-body text-[#999999]">{hint}</span>}
+        <ArrowDown className="text-[#999999]" />
       </div>
     </div>
   );
@@ -136,9 +136,7 @@ export function ProductCard({
 }: ProductCardProps) {
   return (
     <article
-      className={`flex min-h-[120px] gap-[15px] rounded-[15px] border bg-white p-5 drop-shadow-[2px_4px_12.5px_rgba(165,165,165,0.1)] ${
-        selected ? "border-[#999999]" : "border-transparent"
-      }`}
+      className={`flex min-h-[120px] gap-[15px] rounded-[15px] bg-white p-5 drop-shadow-[2px_4px_12.5px_rgba(165,165,165,0.1)]`}
     >
       <div className="flex size-[102px] shrink-0 items-center justify-center rounded-[10px] bg-[#d3d3d3] max-sm:hidden">
         <img src={icon} alt="" width={40} height={40} />

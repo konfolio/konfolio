@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import type { AddOn, Feature, Plan } from "@/lib/upgradePlans";
-import InfoIcon from "@/components/icons/InfoIcon";
-
+import { FeeInfoPopover } from "@/components/popover/FeeInfoPopover";
 type PricingCardProps = {
   plan: Plan;
   // onUpgrade?: (planId: string) => void;
@@ -35,13 +34,9 @@ function FeatureRow({ feature }: { feature: Feature }) {
   return (
     <li className="relative flex h-6 items-center gap-2.5">
       {feature.info && (
-        <button
-          type="button"
-          aria-label={`About ${feature.label}`}
-          className="absolute -left-[25px] top-0.5 size-4"
-        >
-          <InfoIcon className="size-5" />
-        </button>
+        <span className="absolute -left-[25px] top-0.5 flex size-4 items-center justify-center">
+          <FeeInfoPopover label={`About ${feature.label}`} />
+        </span>
       )}
       <span className={`flex-1 text-sub ${muted ? "text-[#D3D3D3]" : "text-black"}`}>
         {feature.label}

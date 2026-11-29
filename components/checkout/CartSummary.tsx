@@ -1,30 +1,40 @@
-import type { Fee } from "@/lib/checkout";
+import type { ReactNode } from "react";
+import { calculateCheckout } from "@/lib/checkout";
 import { Price } from "./ui";
-import InfoIcon from "../icons/InfoIcon";
+import { FeeInfoPopover } from "@/components/popover/FeeInfoPopover";
 
 export type CartLine = {
   key: string;
   name: string;
   price: number;
+  detail?: string;
 };
 
 type CartSummaryProps = {
   lines: CartLine[];
-  fees: Fee[];
-  total: number;
   canContinue: boolean;
   onContinue: () => void;
+  /** Heading above the items, e.g. "Your Cart" */
+  title?: string;
+  buttonLabel?: string;
+  /** Extra content under the total (e.g. a note field) */
+  children?: ReactNode;
 };
 
-export function CartSummary({ lines, fees, total, canContinue, onContinue }: CartSummaryProps) {
+export function CartSummary({
+  lines,
+  canContinue,
+  onContinue,
+  title,
+  buttonLabel = "Continue to Payment",
+  children,
+}: CartSummaryProps) {
+  const { fees, total } = calculateCheckout(lines);
+
   return (
-    <aside className="flex w-full flex-col justify-between gap-10 rounded-[15px] bg-white p-5 shadow-card lg:sticky lg:top-[50px] lg:h-[min(800px,calc(100vh-100px))] lg:w-[430px] lg:shrink-0">
+    <aside className="flex w-full flex-col justify-between gap-5 rounded-[15px] bg-white p-5 shadow-card lg:sticky lg:top-[50px] lg:h-[min(800px,calc(100vh-100px))] lg:w-[430px] lg:shrink-0">
       <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-        {/* TODO: payment processor options (blank placeholders in the design) */}
-        <div className="flex h-[45px] gap-2.5">
-          <div className="flex-1 rounded-[10px] bg-[#d9d9d9]" />
-          <div className="flex-1 rounded-[10px] bg-[#d9d9d9]" />
-        </div>
+        {title && <h2 className="text-body-plus text-black">{title}</h2>}
 
         <div className="flex min-h-0 flex-1 flex-col gap-[50px] overflow-y-auto py-2.5">
           <ul className="flex flex-col gap-[15px]">
@@ -40,7 +50,10 @@ export function CartSummary({ lines, fees, total, canContinue, onContinue }: Car
                   height={50}
                   className="size-[50px] shrink-0 rounded-[10px] object-cover"
                 />
-                <p className="flex-1 text-body-plus text-black">{line.name}</p>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <p className="text-body-plus text-black">{line.name}</p>
+                  {line.detail && <p className="text-body-plus text-[#999999]">{line.detail}</p>}
+                </div>
                 <Price amount={line.price} size="body-plus" />
               </li>
             ))}
@@ -48,13 +61,13 @@ export function CartSummary({ lines, fees, total, canContinue, onContinue }: Car
 
           <ul className="flex flex-col gap-[15px]">
             {fees.map((fee) => (
-              <li key={fee.id} className="flex flex-col gap-2.5">
+              <li key={fee.id} className="flex flex-col">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-[5px]">
-                    <InfoIcon className="size-5"/>
+                    <FeeInfoPopover />
                     <p className="text-body-plus text-black">{fee.label}</p>
                   </div>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-[10px]">
                     <Price amount={fee.coveredByKonfolio ? 0 : fee.amount} size="body-plus" />
                     {fee.coveredByKonfolio && (
                       <p className="text-body-plus text-[#D3D3D3] line-through">
@@ -74,6 +87,8 @@ export function CartSummary({ lines, fees, total, canContinue, onContinue }: Car
             <p className="text-body-plus text-black">Total</p>
             <Price amount={total} size="body-plus" />
           </div>
+
+          {children}
         </div>
       </div>
 
@@ -83,7 +98,7 @@ export function CartSummary({ lines, fees, total, canContinue, onContinue }: Car
         disabled={!canContinue}
         className="h-[55px] w-full rounded-[10px] bg-black text-header text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
       >
-        Continue to Payment
+        {buttonLabel}
       </button>
     </aside>
   );

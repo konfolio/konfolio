@@ -6,27 +6,41 @@ import type { Plan } from "@/lib/upgradePlans";
 import {
   addOnProducts,
   demoForms,
+  getAddOnProduct,
   getAudience,
-  getFees,
+  getUpgradePlan,
   parsePrice,
   planDescription,
   planHighlights,
+  type Audience,
 } from "@/lib/checkout";
+import { saveCart } from "@/lib/cartStorage";
 import { CartSummary, type CartLine } from "./CartSummary";
 import { Checkbox, ProductCard, QuantityStepper, SelectField } from "./ui";
 
 type CheckoutProps = {
-  plan: Plan;
+  plan?: Plan;
+  /** Add-on to start with 1 unit in the cart (from ?addon=) */
+  initialAddOnId?: string;
 };
 
-export function Checkout({ plan }: CheckoutProps) {
+export function Checkout({ plan, initialAddOnId }: CheckoutProps) {
   const router = useRouter();
-  const addOns = addOnProducts[getAudience(plan)];
-  const planPrice = parsePrice(plan.price);
+  const preselected = getAddOnProduct(initialAddOnId);
+  const audience: Audience = plan ? getAudience(plan) : preselected?.audience ?? "organizer";
+  const addOns = addOnProducts[audience];
 
-  const [includePlan, setIncludePlan] = useState(true);
+  // Opened from a plan → show that plan. Opened from an add-on → offer the upgrade plan.
+  const displayPlan = plan ?? getUpgradePlan(audience);
+  const planPrice = displayPlan ? parsePrice(displayPlan.price) : 0;
+  const billingLabels: Record<string, string> = { monthly: "Billed Monthly" };
+
+  // Pre-checked only when the user came from "Upgrade My Plan"
+  const [includePlan, setIncludePlan] = useState(Boolean(plan));
   const [billing, setBilling] = useState("monthly");
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [quantities, setQuantities] = useState<Record<string, number>>(() =>
+    preselected && preselected.audience === audience ? { [preselected.product.id]: 1 } : {}
+  );
   const [formSelections, setFormSelections] = useState<Record<string, string[]>>({});
 
   const setQuantity = (id: string, qty: number) => {
@@ -44,16 +58,27 @@ export function Checkout({ plan }: CheckoutProps) {
 
   // One cart line per unit, matching the design
   const lines: CartLine[] = [];
-  if (includePlan) lines.push({ key: plan.id, name: plan.name, price: planPrice });
+  if (displayPlan && includePlan) {
+    lines.push({
+      key: displayPlan.id,
+      name: displayPlan.name,
+      price: planPrice,
+      detail: billingLabels[billing],
+    });
+  }
   for (const addOn of addOns) {
+    const selections = formSelections[addOn.id] ?? [];
     for (let i = 0; i < (quantities[addOn.id] ?? 0); i++) {
-      lines.push({ key: `${addOn.id}-${i}`, name: addOn.name, price: addOn.price });
+      const form = addOn.perForm ? demoForms.find((f) => f.id === selections[i]) : undefined;
+      lines.push({
+        key: `${addOn.id}-${i}`,
+        name: addOn.name,
+        price: addOn.price,
+        // Per-form add-ons show the picked form, or "-" until one is chosen
+        detail: addOn.perForm ? (form?.name ?? "-") : undefined,
+      });
     }
   }
-
-  const subtotal = lines.reduce((sum, l) => sum + l.price, 0);
-  const fees = getFees(subtotal);
-  const total = subtotal + fees.reduce((sum, f) => sum + (f.coveredByKonfolio ? 0 : f.amount), 0);
 
   // Every per-form unit needs a form picked before checkout
   const missingForm = addOns.some((a) => {
@@ -65,6 +90,7 @@ export function Checkout({ plan }: CheckoutProps) {
 
   const handleContinue = () => {
     // TODO: create the order / payment session with your backend
+    saveCart(lines);
     router.push("/payment");
   };
 
@@ -75,28 +101,34 @@ export function Checkout({ plan }: CheckoutProps) {
 
         <div className="flex flex-col gap-[15px]">
           {/* Plan */}
-          <ProductCard
-            title={plan.name}
-            price={planPrice}
-            selected={includePlan}
-            description={
-              <>
-                <p>{planDescription(plan)}</p>
-                <ul className="list-disc pl-[22.5px]">
-                  {planHighlights(plan).map((h) => (
-                    <li key={h}>{h}</li>
-                  ))}
-                </ul>
-              </>
-            }
-            action={
-              <Checkbox checked={includePlan} onChange={setIncludePlan} label={`Include ${plan.name}`} />
-            }
-          >
-            <SelectField aria-label="Billing period" value={billing} onChange={(e) => setBilling(e.target.value)}>
-              <option value="monthly">Billed Monthly</option>
-            </SelectField>
-          </ProductCard>
+          {displayPlan && (
+            <ProductCard
+              title={displayPlan.name}
+              price={planPrice}
+              selected={includePlan}
+              description={
+                <>
+                  <p>{planDescription(displayPlan)}</p>
+                  <ul className="list-disc pl-[22.5px]">
+                    {planHighlights(displayPlan).map((h) => (
+                      <li key={h}>{h}</li>
+                    ))}
+                  </ul>
+                </>
+              }
+              action={
+                <Checkbox
+                  checked={includePlan}
+                  onChange={setIncludePlan}
+                  label={`Include ${displayPlan.name}`}
+                />
+              }
+            >
+              <SelectField aria-label="Billing period" value={billing} onChange={(e) => setBilling(e.target.value)}>
+                <option value="monthly">Billed Monthly</option>
+              </SelectField>
+            </ProductCard>
+          )}
 
           {/* Add-ons */}
           {addOns.map((addOn) => {
@@ -152,13 +184,16 @@ export function Checkout({ plan }: CheckoutProps) {
         </div>
       </section>
 
-      <CartSummary
-        lines={lines}
-        fees={fees}
-        total={total}
-        canContinue={lines.length > 0 && !missingForm}
-        onContinue={handleContinue}
-      />
+      {/* Placeholder keeps the cart's space in the layout */}
+      <div className="lg:w-[380px] lg:shrink-0">
+        <div className="lg:fixed lg:top-[7.5dvh-25px] lg:h-[85dvh] lg:w-full lg:overflow-y-auto [&>*]:lg:h-full">
+          <CartSummary
+            lines={lines}
+            canContinue={lines.length > 0 && !missingForm}
+            onContinue={handleContinue}
+          />
+        </div>
+      </div>
     </div>
   );
 }
