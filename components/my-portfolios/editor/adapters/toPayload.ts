@@ -2,7 +2,7 @@
 import type { KonfolioDraft } from "@/components/my-portfolios/editor/editorTypes"
 
 export type KonfolioUpdatePayload = {
-  template: "square" | "portrait"
+  template: "square" | "portrait" | "shared"
   status: "draft" | "published"
   content: Record<string, any>
 }

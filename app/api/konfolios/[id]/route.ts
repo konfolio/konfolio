@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
-type Template = "square" | "portrait"
+type Template = "square" | "portrait" | "shared"
 type Status = "draft" | "published"
 
 function isTemplate(x: any): x is Template {

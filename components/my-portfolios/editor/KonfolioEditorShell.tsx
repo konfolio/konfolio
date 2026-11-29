@@ -5,6 +5,7 @@ import { useKonfolioDraftStore } from "@/stores/konfolioDraftStore"
 import type { KonfolioDraft } from "@/components/my-portfolios/editor/editorTypes"
 import SquareEditor from "@/components/my-portfolios/editor/SquareEditor"
 import PortraitEditor from "@/components/my-portfolios/editor/PortraitEditor"
+import SharedEditor from "@/components/my-portfolios/editor/SharedEditor"
 import { supabase } from "@/lib/supabase/browser"
 
 type Props = {
@@ -85,7 +86,7 @@ function draftFromGetResponse(data: any): KonfolioDraft | null {
   const template = data?.template
 
   if (!id) return null
-  if (template !== "square" && template !== "portrait") return null
+if (template !== "square" && template !== "portrait" && template !== "shared") return null
 
   const content = safeJsonParseObject(data?.content)
 
@@ -220,9 +221,13 @@ export default function KonfolioEditorShell({ konfolioId, initialDraft, mode = "
 
   const readOnly = mode === "preview"
 
-  if (readyDraft.template === "square") {
-    return <SquareEditor draftId={konfolioId} readOnly={readOnly} />
-  }
+if (readyDraft.template === "square") {
+  return <SquareEditor draftId={konfolioId} readOnly={readOnly} />
+}
 
-  return <PortraitEditor draftId={konfolioId} readOnly={readOnly} />
+if (readyDraft.template === "shared") {
+  return <SharedEditor draftId={konfolioId} readOnly={readOnly} />
+}
+
+return <PortraitEditor draftId={konfolioId} readOnly={readOnly} />
 }

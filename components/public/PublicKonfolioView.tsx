@@ -9,7 +9,7 @@ import EditSquareImageGrid from "@/components/my-portfolios/square/EditSquareIma
 import EditPortraitProfile from "@/components/my-portfolios/portrait/EditPortraitProfile"
 import EditPortraitImageGrid from "@/components/my-portfolios/portrait/EditPortraitImageGrid"
 
-type Template = "square" | "portrait"
+type Template = "square" | "portrait" | "shared"
 
 function safeStr(x: any) {
   return String(x ?? "").trim()

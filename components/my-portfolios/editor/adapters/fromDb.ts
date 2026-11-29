@@ -4,7 +4,7 @@ import { emptyLinks } from "@/components/my-portfolios/editor/adapters/fromProfi
 
 export type DbKonfolio = {
   id: string
-  template: "square" | "portrait"
+  template: "square" | "portrait" | "shared"
   status?: "draft" | "published"
   updatedAt?: number
   content?: any

@@ -11,7 +11,7 @@ import { supabase } from "@/lib/supabase/browser"
 import { useKonfolioDraftStore } from "@/stores/konfolioDraftStore"
 import type { KonfolioDraft } from "@/components/my-portfolios/editor/editorTypes"
 
-type TemplateType = "square" | "portrait"
+type TemplateType = "square" | "portrait" | "shared"
 type SocialKey =
   | "website"
   | "shop"
@@ -61,7 +61,7 @@ function draftFromCreateResponse(data: any): KonfolioDraft | null {
   const template = data?.template
 
   if (!id) return null
-  if (template !== "square" && template !== "portrait") return null
+  if (template !== "square" && template !== "portrait" && template !== "shared") return null
 
   const content = data?.content && typeof data.content === "object" ? data.content : {}
 
@@ -90,7 +90,7 @@ function draftFromCreateResponse(data: any): KonfolioDraft | null {
     businessName: String(content.businessName ?? "Business Name"),
     displayName: String(content.displayName ?? "Name"),
     locationText: String(content.locationText ?? "City, State"),
-    email: String(content.email ?? "myemailaddress@konfolio.com"),
+    email: String(content.email ?? "myaddress@email.com"),
 
     links,
     merchTags,

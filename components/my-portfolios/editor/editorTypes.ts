@@ -1,7 +1,7 @@
 import type { LinkPickerValue } from "@/components/my-portfolios/LinkPicker"
 import type { ImageEdits } from "@/components/my-portfolios/EditImagePopover"
 
-export type TemplateType = "square" | "portrait"
+export type TemplateType = "square" | "portrait" | "shared"
 
 export type SquareCell = {
   id: string
@@ -13,6 +13,15 @@ export type SquareCell = {
 }
 
 export type PortraitCell = {
+  id: string
+  src?: string
+  title?: string
+  description?: string
+  href?: string
+  edits?: ImageEdits
+}
+
+export type SharedCell = {
   id: string
   src?: string
   title?: string
@@ -74,6 +83,27 @@ export type PortraitDraft = BaseDraft & {
   images: PortraitCell[]
 }
 
-export type KonfolioDraft = SquareDraft | PortraitDraft
+export type SharedDraft = BaseDraft & {
+  template: "shared"
+
+  bannerColor: string
+  backgroundColor: string
+  bannerSwatches: string[]
+  backgroundSwatches: string[]
+
+  profileImageUrl: string
+  businessName: string
+  displayName: string
+  locationText: string
+  email: string
+
+  links: LinkPickerValue
+  merchTags: string[]
+  previousVends: string[]
+
+  images: PortraitCell[]
+}
+
+export type KonfolioDraft = SquareDraft | PortraitDraft | SharedDraft
 
 export type DraftPatch<T> = Partial<T> & { updatedAt?: number }
