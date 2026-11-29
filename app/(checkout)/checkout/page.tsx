@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { getAddOnProduct, getPlan } from "@/lib/checkout";
 import { Checkout } from "@/components/checkout/Checkout"; // keep your existing import path
-import Navbar from "@/components/Navbar";
 
 export default async function CheckoutPage({
   searchParams,
@@ -16,11 +15,13 @@ export default async function CheckoutPage({
   if (!plan && !preselected) notFound();
 
   return (
-    <Checkout
-      // Remount when the URL changes so the cart resets
-      key={`${planId ?? ""}-${addon ?? ""}`}
-      plan={plan}
-      initialAddOnId={preselected?.product.id}
-    />
+    <main className="min-h-dvh w-full bg-[#F7F7F7]">
+      <Checkout
+        // Remount when the URL changes so the cart resets
+        key={`${planId ?? ""}-${addon ?? ""}`}
+        plan={plan}
+        initialAddOnId={preselected?.product.id}
+      />
+    </main>
   );
 }
