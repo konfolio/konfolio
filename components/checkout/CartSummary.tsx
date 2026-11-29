@@ -25,7 +25,7 @@ export function CartSummary({
   lines,
   canContinue,
   onContinue,
-  title,
+  title = "Your Cart",
   buttonLabel = "Continue to Payment",
   children,
 }: CartSummaryProps) {

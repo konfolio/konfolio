@@ -19,20 +19,16 @@ import {
   type CustomTemplateConfig,
   type CustomTemplateFiles,
 } from "@/components/custom-template/customTemplateConfig"
+import { loadCustomTemplate, saveCustomTemplate } from "@/lib/customTemplateStorage"
 
-type Props = {
-  organizationName: string
-  initialConfig?: Partial<CustomTemplateConfig>
-  onBack?: () => void
-  helpHref?: string
-  examplesHref?: string
-  /** Must be stable (wrap in useCallback). Resolve true if the code is free. */
-  checkCodeAvailable?: (code: string) => Promise<boolean>
-  /** Save draft: no validation. */
-  onSave?: (config: CustomTemplateConfig, files: CustomTemplateFiles) => Promise<void> | void
-  /** Finish: requires an available template code. */
-  onDone?: (config: CustomTemplateConfig, files: CustomTemplateFiles) => Promise<void> | void
-}
+// Pages can't take custom props, so these live here
+const ORGANIZATION_NAME = "Organization Name" // TODO: from the signed-in org
+const CHECKOUT_PATH = "/checkout" // TODO: match your checkout route
+const HELP_HREF = "/help"
+const EXAMPLES_HREF: string | undefined = undefined
+
+/** TODO: replace with a real API call. Resolve true if the code is free. */
+const checkCodeAvailable: ((code: string) => Promise<boolean>) | undefined = undefined
 
 const ACCEPTED_BACKGROUND_TYPES = ["image/png", "image/svg+xml"]
 
@@ -42,19 +38,10 @@ function initConfig(initial?: Partial<CustomTemplateConfig>): CustomTemplateConf
   return { ...merged, ...snapGrid(merged.profileFormat, merged.columns, merged.rows) }
 }
 
-export default function CustomTemplateBuilder({
-  organizationName,
-  initialConfig,
-  onBack,
-  helpHref = "/help",
-  examplesHref,
-  checkCodeAvailable,
-  onSave,
-  onDone,
-}: Props) {
+export default function CustomTemplatePage() {
   const router = useRouter()
 
-  const [config, setConfig] = useState<CustomTemplateConfig>(() => initConfig(initialConfig))
+  const [config, setConfig] = useState<CustomTemplateConfig>(() => initConfig())
   const patch = useCallback((p: Partial<CustomTemplateConfig>) => setConfig((c) => ({ ...c, ...p })), [])
   const setSlotLabel = useCallback((index: number, value: string) => {
     setConfig((c) => {
@@ -63,6 +50,23 @@ export default function CustomTemplateBuilder({
       return { ...c, slotLabels }
     })
   }, [])
+
+  // Which slot this page edits (from ?slot=); read after mount, no Suspense needed
+  const slotRef = useRef(0)
+
+  useEffect(() => {
+    const n = Number(new URLSearchParams(window.location.search).get("slot"))
+    slotRef.current = Number.isInteger(n) && n >= 0 ? n : 0
+    const saved = loadCustomTemplate(slotRef.current)
+    if (saved) setConfig(initConfig(saved))
+  }, [])
+
+  /* ---------- navigation ---------- */
+  const goBackToCheckout = () => {
+    // back() keeps checkout's ?plan / ?addon params; push() covers direct visits
+    if (window.history.length > 1) router.back()
+    else router.push(CHECKOUT_PATH)
+  }
 
   /* ---------- background files ---------- */
   const filesRef = useRef<CustomTemplateFiles>({})
@@ -111,21 +115,23 @@ export default function CustomTemplateBuilder({
       alive = false
       window.clearTimeout(t)
     }
-  }, [config.templateCode, showRequired, checkCodeAvailable])
+  }, [config.templateCode, showRequired])
 
   /* ---------- actions ---------- */
   const [busy, setBusy] = useState<"save" | "done" | null>(null)
 
+  // Save: store a draft, stay on the page
   const handleSave = async () => {
     if (busy) return
     setBusy("save")
     try {
-      await onSave?.(config, filesRef.current)
+      await saveCustomTemplate(slotRef.current, config, filesRef.current)
     } finally {
       setBusy(null)
     }
   }
 
+  // Done: validate the code, save, then return to checkout
   const handleDone = async () => {
     if (busy) return
     if (!config.templateCode) {
@@ -139,13 +145,14 @@ export default function CustomTemplateBuilder({
     }
     setBusy("done")
     try {
-      await onDone?.(config, filesRef.current)
+      await saveCustomTemplate(slotRef.current, config, filesRef.current)
+      goBackToCheckout()
     } finally {
       setBusy(null)
     }
   }
 
-    return (
+  return (
     <div className="flex min-h-dvh w-full flex-col bg-[#F7F7F7] lg:h-dvh">
       <Navbar />
       <div className="mx-auto flex w-full max-w-[1550px] max-h-[950px] flex-1 flex-col gap-5 px-5 pb-10 pt-[30px] lg:min-h-0 lg:px-12 lg:pt-[60px]">
@@ -155,7 +162,7 @@ export default function CustomTemplateBuilder({
             <button
               type="button"
               aria-label="Back"
-              onClick={() => (onBack ? onBack() : router.back())}
+              onClick={goBackToCheckout}
               className="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center text-[#262626] [&_path]:stroke-[#262626]"
             >
               <ArrowLeft className="h-6 w-6" />
@@ -165,14 +172,14 @@ export default function CustomTemplateBuilder({
                 <li>Custom Portfolio Template</li>
                 <li aria-hidden="true">/</li>
                 <li aria-current="page" className="truncate">
-                  {organizationName}
+                  {ORGANIZATION_NAME}
                 </li>
               </ol>
             </nav>
           </div>
 
           <div className="flex items-center gap-[15px]">
-            <Link href={helpHref} className="font-inter text-[15px] leading-[140%] text-[#262626] hover:underline">
+            <Link href={HELP_HREF} className="font-inter text-[15px] leading-[140%] text-[#262626] hover:underline">
               Need Help?
             </Link>
             <SecondaryButton
@@ -196,7 +203,7 @@ export default function CustomTemplateBuilder({
             onDone={handleDone}
             doneLabel={busy === "done" ? "Saving…" : "Done"}
             doneDisabled={busy !== null}
-            examplesHref={examplesHref}
+            examplesHref={EXAMPLES_HREF}
             className="lg:h-full lg:w-[347px] lg:shrink-0"
           />
         </div>
