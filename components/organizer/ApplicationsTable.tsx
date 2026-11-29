@@ -61,7 +61,7 @@ export type AppRow = {
   };
   konfolio: {
     id: string;
-    template: "square" | "portrait";
+    template: "square" | "portrait" | "shared";
     thumbnailUrl: string | null;
     thumbnail_url?: string | null;
     portfolioSlug?: string | null;

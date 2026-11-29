@@ -2,7 +2,7 @@
 
 type Props = {
   content: any
-  template: "square" | "portrait"
+  template: "square" | "portrait" | "shared"
 }
 
 type GridImage = {

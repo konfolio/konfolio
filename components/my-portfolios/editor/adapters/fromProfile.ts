@@ -35,7 +35,7 @@ function makeDefaultPortraitCells(): PortraitCell[] {
   }))
 }
 
-export function createDraftFromProfile(params: { id: string; template: "square" | "portrait" }): KonfolioDraft {
+export function createDraftFromProfile(params: { id: string; template: "square" | "portrait" | "shared"}): KonfolioDraft {
   const base = {
     id: params.id,
     status: "draft" as const,

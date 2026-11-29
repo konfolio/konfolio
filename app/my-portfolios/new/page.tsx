@@ -12,7 +12,7 @@ import { useKonfolioDraftStore } from "@/stores/konfolioDraftStore"
 import { createDraftFromProfile } from "@/components/my-portfolios/editor/adapters/fromProfile"
 import { fromOnboardingToSquareDraft } from "@/components/my-portfolios/editor/adapters/fromOnboarding"
 
-type TemplateType = "square" | "portrait"
+type TemplateType = "square" | "portrait" | "shared"
 
 function makeId() {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now())

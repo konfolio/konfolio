@@ -4,7 +4,7 @@ import { useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 
 export default function KonfolioTestPage() {
-  const [template, setTemplate] = useState<"square" | "portrait">("square");
+  const [template, setTemplate] = useState<"square" | "portrait" | "shared">("square");
   const [konfolioId, setKonfolioId] = useState<string>("");
   const [status, setStatus] = useState<string>("");
   const [result, setResult] = useState<any>(null);
@@ -107,6 +107,7 @@ export default function KonfolioTestPage() {
           >
             <option value="square">square</option>
             <option value="portrait">portrait</option>
+            <option value="shared">shared</option>
           </select>
         </label>
 

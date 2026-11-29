@@ -14,7 +14,7 @@ import PortfolioNameCard from "@/components/my-portfolios/dashboard/PortfolioNam
 import { supabase } from "@/lib/supabase/browser"
 import { exportFromImageUrl, type KonfolioExportType } from "@/lib/konfolio/exportFromImage"
 
-type TemplateType = "square" | "portrait"
+type TemplateType = "square" | "portrait" | "shared"
 
 function slugify(input: string) {
   return (input || "")

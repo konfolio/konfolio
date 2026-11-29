@@ -15,7 +15,7 @@ const PINNED_KONFOLIO_IDS = [
 
 type ExploreItem = {
   id: string;
-  template: "square" | "portrait";
+  template: "square" | "portrait" | "shared";
   updated_at: string | null;
   thumbnailUrl: string;
   businessName: string;

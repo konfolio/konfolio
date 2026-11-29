@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 
-type Template = "square" | "portrait"
+type Template = "square" | "portrait" | "shared"
 type Status = "draft" | "published"
 
 type SocialKey =
@@ -29,6 +29,13 @@ type SquareCell = {
 }
 
 type PortraitCell = {
+  id: string
+  src: string
+  title: string
+  description: string
+}
+
+type SharedCell = {
   id: string
   src: string
   title: string
@@ -63,7 +70,7 @@ function supabaseAuthed(token: string) {
 }
 
 function isTemplate(x: any): x is Template {
-  return x === "square" || x === "portrait"
+  return x === "square" || x === "portrait" || x === "shared"
 }
 
 function isNonEmptyString(v: any): v is string {
@@ -163,6 +170,15 @@ function makeDefaultPortraitCells(): PortraitCell[] {
   }))
 }
 
+function makeDefaultSharedCells(): SharedCell[] {
+  return Array.from({ length: 8 }).map((_, i) => ({
+    id: `cell-${i + 1}`,
+    src: "",
+    title: "Title",
+    description: "Short description",
+  }))
+}
+
 function makeBaseContent(template: Template) {
   const common = {
     bannerColor: "#FFFFFF",
@@ -186,9 +202,16 @@ function makeBaseContent(template: Template) {
     }
   }
 
+  if (template === "portrait") {
+    return {
+      ...common,
+      images: makeDefaultPortraitCells(),
+    }
+  }
+
   return {
     ...common,
-    images: makeDefaultPortraitCells(),
+    images: makeDefaultSharedCells(),
   }
 }
 

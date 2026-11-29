@@ -31,7 +31,7 @@ export type ImageEdits = {
   panY?: number
 }
 
-type Variant = "square" | "portrait"
+type Variant = "square" | "portrait" | "shared"
 
 type Props = {
   title?: string
@@ -95,6 +95,11 @@ const VARIANT_STYLES: Record<
     controls: { xFromLeft: "left-[319px]", h: "h-[284px]" },
   },
   portrait: {
+    popover: { w: "w-[500px]", h: "h-[375px]" },
+    image: { w: "w-[274px]", h: "h-[345px]" },
+    controls: { xFromLeft: "left-[309px]", h: "h-[345px]" },
+  },
+  shared: {
     popover: { w: "w-[500px]", h: "h-[375px]" },
     image: { w: "w-[274px]", h: "h-[345px]" },
     controls: { xFromLeft: "left-[309px]", h: "h-[345px]" },

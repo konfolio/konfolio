@@ -10,7 +10,7 @@ const supabase = createClient(
 
 export default function TestCreatePage() {
   const [portfolioName, setPortfolioName] = useState("My Cute Portfolio");
-  const [template, setTemplate] = useState<"square" | "portrait">("square");
+  const [template, setTemplate] = useState<"square" | "portrait" |"shared">("square");
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
@@ -66,6 +66,7 @@ export default function TestCreatePage() {
           >
             <option value="square">square</option>
             <option value="portrait">portrait</option>
+            <option value="shared">shared</option>
           </select>
         </div>
       </div>
