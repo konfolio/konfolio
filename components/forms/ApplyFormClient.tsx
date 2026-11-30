@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Link from "next/link";
@@ -10,7 +10,7 @@ import { supabase } from "@/lib/supabaseClient";
 import AutofillDrawer from "@/components/autofill/AutofillDrawer";
 import AutofillPromptCard from "@/components/autofill/AutofillPromptCard";
 import StatusBanner from "@/components/StatusBanner";
-import FieldRenderer, { Field } from "@/components/FieldRenderer";
+import FieldRenderer, { type Field, isFullWidth } from "@/components/FieldRenderer";
 
 type Form = {
   id: string;
@@ -31,6 +31,23 @@ type Form = {
   isRecurring?: boolean | null;
   recurrenceText?: string | null;
 };
+
+type Run<T> = { key: string; items: T[] };
+
+/** Splits a list into runs of consecutive items that share a key */
+function runsBy<T>(items: T[], keyOf: (item: T) => string): Run<T>[] {
+  const runs: Run<T>[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    const last = runs[runs.length - 1];
+    if (last && last.key === key) last.items.push(item);
+    else runs.push({ key, items: [item] });
+  }
+  return runs;
+}
+
+const conditionKey = (f: Field) => f.conditional ? `if:${f.conditional.fieldKey}=${f.conditional.value}` : "always";
+const groupKey = (f: Field) => (f.group ? `group:${f.group}` : `field:${f.id}`);
 
 type ApplyFormClientProps =
   | { mode?: "public"; organizerSlug?: string; formSlug: string; previewFormId?: never }
@@ -388,6 +405,27 @@ export default function ApplyFormClient({
     setAutofillOpen(false);
   };
 
+  const goToPage = (page: number) => {
+    setCurrentPage(page);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // One 2-column grid per group; half-width fields pair up on desktop
+  const renderGroups = (fields: Field[]) =>
+    runsBy(fields, groupKey).map((run, i) => (
+      <div key={`${run.key}-${i}`} className="grid grid-cols-1 gap-x-[60px] gap-y-[20px] md:grid-cols-2">
+        {run.items.map((field) => (
+          <div key={field.id} className={isFullWidth(field) ? "md:col-span-2" : undefined}>
+            <FieldRenderer
+              field={field}
+              value={responses[field.id]}
+              onChange={(val) => setResponses((prev) => ({ ...prev, [field.id]: val }))}
+            />
+          </div>
+        ))}
+      </div>
+    ));
+
   if (loading) {
     return (
       <main className="min-h-screen bg-[#F7F7F7] flex items-center justify-center">
@@ -416,7 +454,7 @@ export default function ApplyFormClient({
         <Navbar />
 
         <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-          <div className="w-full max-w-[720px] flex flex-col gap-[24px]">
+          <div className="w-full max-w-[960px] flex flex-col gap-[24px]">
             <FormHeader form={form} />
 
             <div className="bg-white rounded-[20px] border-[0.5px] border-[#E9E9E9] px-[32px] py-[40px] flex flex-col items-center gap-[12px]">
@@ -447,7 +485,7 @@ export default function ApplyFormClient({
         <Navbar />
 
         <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-          <div className="w-full max-w-[720px]">
+          <div className="w-full max-w-[960px]">
             <FormHeader form={form} />
 
             <StatusBanner
@@ -470,7 +508,7 @@ export default function ApplyFormClient({
         <Navbar />
 
         <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-          <div className="w-full max-w-[720px] flex flex-col gap-[24px]">
+          <div className="w-full max-w-[960px] flex flex-col gap-[24px]">
             <FormHeader form={form} />
 
             <div className="w-full bg-white rounded-[16px] border-[0.5px] border-[#E9E9E9] px-[32px] py-[32px] flex flex-col gap-[8px]">
@@ -629,7 +667,7 @@ export default function ApplyFormClient({
       <Navbar />
 
       <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-        <div className="w-full max-w-[720px] flex flex-col gap-[32px]">
+        <div className="w-full max-w-[960px] flex flex-col gap-[32px]">
           {isPreview && (
             <div role="status" className="rounded-[12px] border border-[#E9E9E9] bg-white px-[20px] py-[14px] text-[14px] text-[#262626]">
               Preview only — responses entered here will not be submitted.
@@ -696,42 +734,41 @@ export default function ApplyFormClient({
           )}
 
           {currentFields.length > 0 ? (
-            <div className="flex flex-col gap-[24px]">
-              {currentFields.map((field: any) => (
-                <FieldRenderer
-                  key={field.id}
-                  field={field}
-                  value={responses[field.id]}
-                  onChange={(val) =>
-                    setResponses((prev) => ({
-                      ...prev,
-                      [field.id]: val,
-                    }))
-                  }
-                />
-              ))}
+            <div className="flex flex-col gap-[50px] md:gap-[80px]">
+              {runsBy(currentFields as Field[], conditionKey).map((run, i) =>
+                run.key === "always" ? (
+                  <Fragment key={`always-${i}`}>{renderGroups(run.items)}</Fragment>
+                ) : (
+                  // Conditional ("If yes") fields sit together in a white card
+                  <div
+                    key={`${run.key}-${i}`}
+                    className="flex flex-col gap-[40px] rounded-[15px] bg-white px-5 py-6 md:gap-[50px] md:px-[25px] md:py-[30px]"
+                  >
+                    {renderGroups(run.items)}
+                  </div>
+                ),
+              )}
             </div>
           ) : (
-            <p className="text-[14px] text-[#A5A5A5]">
-              No fields on this page.
-            </p>
+            <p className="text-[14px] text-[#A5A5A5]">No fields on this page.</p>
           )}
 
-          <div className="flex items-center gap-[12px]">
+          {/* Page 1: primary on the left. Later pages: Back left, primary right */}
+          <div className={`flex items-center gap-[12px] ${currentPage > 1 ? "justify-between" : ""}`}>
             {currentPage > 1 && (
               <button
-                onClick={() =>
-                  setCurrentPage((p) => p - 1)
-                }
+                type="button"
+                onClick={() => goToPage(currentPage - 1)}
                 disabled={submitting}
-                className="h-[44px] px-[24px] rounded-full border border-[#E9E9E9] text-[14px] text-[#262626] hover:opacity-70 disabled:opacity-50"
+                className="h-[33px] w-[150px] rounded-full border border-[#262626] bg-transparent font-inter text-[15px] text-[#262626] transition-colors hover:bg-black/5 disabled:opacity-50"
               >
-                ← Back
+                Back
               </button>
             )}
 
             {currentPage < totalPages ? (
               <button
+                type="button"
                 onClick={() => {
                   const missing = currentFields.filter(
                     (f: any) =>
@@ -739,44 +776,28 @@ export default function ApplyFormClient({
                       (responses[f.id] === undefined ||
                         responses[f.id] === "" ||
                         responses[f.id] === null ||
-                        (Array.isArray(responses[f.id]) &&
-                          responses[f.id].length === 0)),
+                        (Array.isArray(responses[f.id]) && responses[f.id].length === 0)),
                   );
-
                   if (!isPreview && missing.length > 0) {
-                    alert(
-                      `Please fill in: ${missing
-                        .map((f: any) => f.label)
-                        .join(", ")}`,
-                    );
-
+                    alert(`Please fill in: ${missing.map((f: any) => f.label).join(", ")}`);
                     return;
                   }
-
-                  setCurrentPage((p) => p + 1);
+                  goToPage(currentPage + 1);
                 }}
                 disabled={submitting}
-                className="h-[44px] px-[32px] rounded-full bg-[#262626] text-[14px] text-white hover:opacity-80 disabled:opacity-50"
+                className="h-[33px] w-[150px] rounded-full bg-[#262626] font-inter text-[15px] text-white transition-colors hover:bg-black disabled:opacity-50"
               >
-                Next →
+                Next
               </button>
             ) : (
               <button
+                type="button"
                 onClick={handleSubmit}
-                disabled={
-                  isPreview ||
-                  submitting ||
-                  submitted ||
-                  alreadySubmitted
-                }
+                disabled={isPreview || submitting || submitted || alreadySubmitted}
                 aria-busy={submitting}
-                className="h-[44px] px-[32px] rounded-full bg-[#262626] text-[14px] text-white hover:opacity-80 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="h-[33px] w-[150px] rounded-full bg-[#262626] font-inter text-[15px] text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting
-                  ? "Submitting..."
-                  : submitted
-                    ? "Application Submitted"
-                    : "Submit Application"}
+                {submitting ? "Submitting…" : "Submit"}
               </button>
             )}
           </div>
@@ -868,7 +889,7 @@ function FormHeader({ form }: { form: Form }) {
           <Image
             src={form.cover_image_url}
             alt="Cover"
-            width={720}
+            width={960}
             height={200}
             className="w-full h-full object-cover"
           />
@@ -946,11 +967,11 @@ function FormHeader({ form }: { form: Form }) {
 
       {Array.isArray(form.tags) &&
         form.tags.length > 0 && (
-          <div className="flex flex-wrap gap-[8px]">
+          <div className="flex flex-wrap gap-[10px]">
             {form.tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center h-[24px] px-[12px] rounded-full border border-[#E9E9E9] text-[13px] text-[#262626]"
+                className="inline-flex h-[30px] items-center rounded-full bg-white px-[15px] font-inter text-[15px] text-[#262626]"
               >
                 {tag}
               </span>
@@ -959,7 +980,7 @@ function FormHeader({ form }: { form: Form }) {
         )}
 
       {form.description && (
-        <p className="text-[14px] text-[#262626] mt-[4px]">
+        <p className="mt-[4px] whitespace-pre-line font-inter text-[15px] leading-[140%] text-[#262626]">
           {form.description}
         </p>
       )}

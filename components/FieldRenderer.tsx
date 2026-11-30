@@ -1,5 +1,6 @@
-import Image from "next/image";
-import { useEffect, useState } from "react";
+"use client";
+
+import { useEffect, useId, useState } from "react";
 import MerchTagsField from "@/components/fields/MerchTagsField";
 
 export type Field = {
@@ -10,13 +11,205 @@ export type Field = {
   required: boolean;
   placeholder?: string;
   options?: string[];
+  page?: number;
+  conditional?: { fieldKey: string; value: string } | null;
+  /** Body text style */
+  textStyle?: "heading" | "body";
+  /** Layout: unset = half for single-line inputs, full for everything else */
+  width?: "half" | "full";
+  /** Consecutive fields with the same group share a block */
+  group?: string;
+  /** Long response limit */
+  wordLimit?: number;
 };
 
-function isMerchandiseField(field: Field) {
+export const DEFAULT_WORD_LIMIT = 300;
+
+const FULL_WIDTH_TYPES = new Set([
+  "long_text",
+  "textarea",
+  "radio",
+  "single_choice",
+  "multiple_choice",
+  "checkbox",
+  "multi_choice",
+  "plain_text",
+  "image",
+  "file",
+  "divider",
+]);
+
+export function isMerchandiseField(field: Field) {
   if (field.field_key === "merchandise") return true;
   return field.label.trim().toLowerCase() === "your merchandise";
 }
 
+export function isKonfolioLinkField(field: Field) {
+  if (field.field_key === "konfolio_link") return true;
+  return field.label.trim().toLowerCase() === "konfolio link";
+}
+
+/** Whether the field spans both columns on desktop */
+export function isFullWidth(field: Field) {
+  if (field.width) return field.width === "full";
+  if (isMerchandiseField(field)) return true;
+  return FULL_WIDTH_TYPES.has(field.type);
+}
+
+export const countWords = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+
+/** Keeps the first `limit` words, preserving the original spacing */
+function clampWords(text: string, limit: number) {
+  const re = /\S+/g;
+  let match: RegExpExecArray | null;
+  let count = 0;
+  while ((match = re.exec(text))) {
+    count++;
+    if (count === limit) return text.slice(0, match.index + match[0].length);
+  }
+  return text;
+}
+
+/* ---------- Shared styles ---------- */
+const LABEL = "font-inter text-[17px] leading-[140%] text-[#262626]";
+const INPUT =
+  "h-[40px] w-full rounded-[8px] border border-[#A5A5A5]/50 bg-white px-[16px] font-inter text-[15px] leading-[140%] text-[#262626] placeholder:text-[#A5A5A5] outline-none transition-colors focus:border-[#262626]/60";
+const TEXTAREA =
+  "h-[120px] w-full resize-none rounded-[8px] border border-[#A5A5A5]/50 bg-white px-[16px] py-[12px] font-inter text-[15px] leading-[140%] text-[#262626] placeholder:text-[#A5A5A5] outline-none transition-colors focus:border-[#262626]/60";
+const OPTION_TEXT = "font-inter text-[15px] leading-[140%] text-[#262626]";
+const HELP_TEXT = "m-0 font-inter text-[12px] leading-[130%] text-[#A5A5A5]";
+const FOCUS_RING =
+  "peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#262626]";
+
+function LabelText({ field }: { field: Field }) {
+  return (
+    <>
+      {field.label}
+      {field.required && <span className="ml-[5px] text-[#DC2626]">*</span>}
+    </>
+  );
+}
+
+/* ---------- Icons ---------- */
+function ChevronDown({ className = "" }: { className?: string }) {
+  return (
+    <svg className={className} width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4 6l4 4 4-4" stroke="#A5A5A5" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ImageIcon() {
+  return (
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="36" height="36" rx="3" fill="#A5A5A5" />
+      <circle cx="14" cy="14" r="4" fill="#fff" />
+      <path d="M2 30l10-9 8 7 6-5 12 10v2a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-5Z" fill="#fff" />
+    </svg>
+  );
+}
+
+function FileIcon() {
+  return (
+    <svg width="36" height="40" viewBox="0 0 36 40" fill="none" aria-hidden="true">
+      <path d="M4 2h18l10 10v24a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" stroke="#A5A5A5" strokeWidth="2" />
+      <path d="M22 2v10h10M10 22h16M10 29h10" stroke="#A5A5A5" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/* ---------- Upload box (image / file) ---------- */
+function UploadBox({
+  id,
+  kind,
+  value,
+  onChange,
+}: {
+  id: string;
+  kind: "image" | "file";
+  value: unknown;
+  onChange: (file: File) => void;
+}) {
+  const [dragOver, setDragOver] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  const file = value instanceof File ? value : null;
+  // Autofill can supply an already-uploaded URL
+  const existingUrl = typeof value === "string" && value ? value : null;
+
+  useEffect(() => {
+    if (!file || kind !== "image") {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file, kind]);
+
+  const imageSrc = kind === "image" ? (previewUrl ?? existingUrl) : null;
+  const fileName = file?.name ?? existingUrl?.split("/").pop() ?? null;
+  const accepts = (f: File) => kind === "file" || f.type.startsWith("image/");
+
+  return (
+    <label
+      htmlFor={id}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        const dropped = e.dataTransfer.files?.[0];
+        if (dropped && accepts(dropped)) onChange(dropped);
+      }}
+      className={`relative flex h-[140px] w-full cursor-pointer flex-col items-center justify-center gap-[8px] overflow-hidden rounded-[15px] border bg-white transition-colors ${
+        dragOver ? "border-[#262626]" : "border-[#E5E5E5] hover:border-[#A5A5A5]"
+      }`}
+    >
+      {imageSrc ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element -- blob URLs */}
+          <img src={imageSrc} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <span className="sr-only">Change image</span>
+        </>
+      ) : fileName ? (
+        <>
+          <FileIcon />
+          <span className="flex max-w-[80%] flex-col items-center font-inter text-[14px] leading-[140%] text-[#A5A5A5]">
+            <span className="max-w-full truncate">{fileName}</span>
+            <span className="underline">Change file</span>
+          </span>
+        </>
+      ) : (
+        <>
+          {kind === "image" ? <ImageIcon /> : <FileIcon />}
+          <span className="text-center font-inter text-[14px] leading-[140%] text-[#A5A5A5]">
+            Drop {kind} here or
+            <br />
+            click to open files
+          </span>
+        </>
+      )}
+
+      <input
+        id={id}
+        type="file"
+        accept={kind === "image" ? "image/*" : undefined}
+        className="sr-only"
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          if (picked) onChange(picked);
+          e.target.value = "";
+        }}
+      />
+    </label>
+  );
+}
+
+/* ---------- Renderer ---------- */
 export default function FieldRenderer({
   field,
   value,
@@ -26,147 +219,146 @@ export default function FieldRenderer({
   value: any;
   onChange: (val: any) => void;
 }) {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!(value instanceof File)) {
-      setPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(value);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [value]);
+  const id = useId();
 
   const label = (
-    <label className="text-[14px] text-[#262626]">
-      {field.label}{" "}
-      {field.required && <span className="text-[#C0BDB4]">*</span>}
+    <label htmlFor={id} className={LABEL}>
+      <LabelText field={field} />
     </label>
   );
 
+  // Body text: content lives in placeholder (set in the editor)
   if (field.type === "plain_text") {
-    return (
-      <div className="flex flex-col gap-[4px]">
-        <p className="text-[14px] text-[#262626]">{field.label}</p>
-        {field.placeholder && (
-          <p className="text-[13px] text-[#A5A5A5]">{field.placeholder}</p>
-        )}
-      </div>
+    const text = field.placeholder || (field.label !== "Body Text" ? field.label : "");
+    if (!text) return null;
+    return field.textStyle === "heading" ? (
+      <h3 className="m-0 whitespace-pre-line font-inter text-[20px] font-normal leading-[140%] text-[#262626]">{text}</h3>
+    ) : (
+      <p className="m-0 whitespace-pre-line font-inter text-[15px] leading-[140%] text-[#A5A5A5]">{text}</p>
     );
   }
 
+  if (field.type === "divider") {
+    return <hr className="m-0 w-full border-0 border-t border-[#D3D3D3]" />;
+  }
+
   if (field.type === "short_text" || field.type === "text") {
+    const konfolio = isKonfolioLinkField(field);
     return (
       <div className="flex flex-col gap-[8px]">
         {label}
         <input
+          id={id}
           type="text"
+          inputMode={konfolio ? "url" : undefined}
           value={value ?? ""}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={field.placeholder ?? ""}
-          className="h-[48px] rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
+          placeholder={field.placeholder || (konfolio ? "https://konfolio.com/" : "")}
+          className={INPUT}
         />
+        {konfolio && <p className={`${HELP_TEXT} -mt-[4px]`}>Konfolio does not show preview of external portfolios.</p>}
       </div>
     );
   }
 
   if (field.type === "long_text" || field.type === "textarea") {
+    const text = typeof value === "string" ? value : "";
+    const limit = field.wordLimit ?? DEFAULT_WORD_LIMIT;
     return (
       <div className="flex flex-col gap-[8px]">
         {label}
         <textarea
-          value={value ?? ""}
-          onChange={(e) => onChange(e.target.value)}
+          id={id}
+          value={text}
+          onChange={(e) => {
+            const next = e.target.value;
+            onChange(countWords(next) > limit ? clampWords(next, limit) : next);
+          }}
           placeholder={field.placeholder ?? ""}
-          rows={4}
-          className="rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] py-[12px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4] resize-none"
+          className={TEXTAREA}
         />
+        <p aria-live="polite" className={`${HELP_TEXT} self-end`}>
+          {countWords(text)} / {limit} words
+        </p>
       </div>
     );
   }
 
   if (field.type === "radio" || field.type === "single_choice" || field.type === "multiple_choice") {
     return (
-      <div className="flex flex-col gap-[12px]">
-        {label}
-        {(field.options ?? []).map((opt) => (
-          <label
-            key={opt}
-            className="flex items-center gap-[10px] cursor-pointer"
-          >
-            <div
-              onClick={() => onChange(opt)}
-              className={`w-[20px] h-[20px] rounded-full border-[1.5px] flex items-center justify-center cursor-pointer ${
-                value === opt ? "border-[#262626]" : "border-[#C0BDB4]"
-              }`}
-            >
-              {value === opt && (
-                <div className="w-[10px] h-[10px] rounded-full bg-[#262626]" />
-              )}
-            </div>
-            <span className="text-[14px] text-[#262626]">{opt}</span>
-          </label>
-        ))}
-      </div>
+      <fieldset className="m-0 min-w-0 border-0 p-0">
+        <legend className={`${LABEL} mb-[8px] p-0`}>
+          <LabelText field={field} />
+        </legend>
+        <div className="flex flex-col gap-[8px]">
+          {(field.options ?? []).map((opt) => {
+            const checked = value === opt;
+            return (
+              <label key={opt} className="flex cursor-pointer items-center gap-[8px]">
+                <input
+                  type="radio"
+                  name={id}
+                  value={opt}
+                  checked={checked}
+                  onChange={() => onChange(opt)}
+                  className="peer sr-only"
+                />
+                <span
+                  aria-hidden="true"
+                  className={`flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border border-[#262626] ${FOCUS_RING}`}
+                >
+                  {checked && <span className="h-[10px] w-[10px] rounded-full bg-[#262626]" />}
+                </span>
+                <span className={OPTION_TEXT}>{opt}</span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
     );
   }
 
   if (field.type === "checkbox" || field.type === "multi_choice") {
     const selected: string[] = Array.isArray(value) ? value : [];
     return (
-      <div className="flex flex-col gap-[12px]">
-        {label}
-        {(field.options ?? []).map((opt) => {
-          const checked = selected.includes(opt);
-          return (
-            <label
-              key={opt}
-              className="flex items-center gap-[10px] cursor-pointer"
-            >
-              <div
-                onClick={() =>
-                  onChange(
-                    checked
-                      ? selected.filter((s) => s !== opt)
-                      : [...selected, opt],
-                  )
-                }
-                className={`w-[18px] h-[18px] rounded-[4px] border flex items-center justify-center cursor-pointer ${
-                  checked
-                    ? "bg-[#262626] border-[#262626]"
-                    : "bg-white border-[#C0BDB4]"
-                }`}
-              >
-                {checked && (
-                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-                    <path
-                      d="M2 6l3 3 5-5"
-                      stroke="white"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                )}
-              </div>
-              <span className="text-[14px] text-[#262626]">{opt}</span>
-            </label>
-          );
-        })}
-      </div>
+      <fieldset className="m-0 min-w-0 border-0 p-0">
+        <legend className={`${LABEL} mb-[8px] p-0`}>
+          <LabelText field={field} />
+        </legend>
+        <div className="flex flex-col gap-[8px]">
+          {(field.options ?? []).map((opt) => {
+            const checked = selected.includes(opt);
+            return (
+              <label key={opt} className="flex cursor-pointer items-center gap-[8px]">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => onChange(checked ? selected.filter((s) => s !== opt) : [...selected, opt])}
+                  className="peer sr-only"
+                />
+                <span
+                  aria-hidden="true"
+                  className={`flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-[3px] border ${FOCUS_RING} ${
+                    checked ? "border-[#262626] bg-[#262626]" : "border-[#262626] bg-white"
+                  }`}
+                >
+                  {checked && (
+                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                      <path d="M2 6l3 3 5-5" stroke="white" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                </span>
+                <span className={OPTION_TEXT}>{opt}</span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
     );
   }
 
   if ((field.type === "dropdown" || field.type === "select") && isMerchandiseField(field)) {
-    return (
-      <MerchTagsField
-        label={label}
-        options={field.options}
-        value={value}
-        onChange={onChange}
-      />
-    );
+    return <MerchTagsField label={label} options={field.options} value={value} onChange={onChange} />;
   }
 
   if (field.type === "dropdown" || field.type === "select") {
@@ -175,34 +367,21 @@ export default function FieldRenderer({
         {label}
         <div className="relative">
           <select
+            id={id}
             value={value ?? ""}
             onChange={(e) => onChange(e.target.value)}
-            className="w-full h-[48px] rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] text-[14px] text-[#262626] appearance-none outline-none focus:border-[#C0BDB4]"
+            className={`${INPUT} cursor-pointer appearance-none pr-[40px] ${value ? "" : "text-[#A5A5A5]"}`}
           >
             <option value="" disabled>
               Select
             </option>
             {(field.options ?? []).map((opt) => (
-              <option key={opt} value={opt}>
+              <option key={opt} value={opt} className="text-[#262626]">
                 {opt}
               </option>
             ))}
           </select>
-          <svg
-            className="absolute right-[14px] top-1/2 -translate-y-1/2 pointer-events-none"
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-          >
-            <path
-              d="M4 6l4 4 4-4"
-              stroke="#C0BDB4"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <ChevronDown className="pointer-events-none absolute right-[16px] top-1/2 -translate-y-1/2" />
         </div>
       </div>
     );
@@ -213,65 +392,21 @@ export default function FieldRenderer({
       <div className="flex flex-col gap-[8px]">
         {label}
         <input
+          id={id}
           type="date"
           value={value ?? ""}
           onChange={(e) => onChange(e.target.value)}
-          className="h-[48px] rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
+          className={`${INPUT} ${value ? "" : "text-[#A5A5A5]"}`}
         />
       </div>
     );
   }
 
-  if (field.type === "image") {
+  if (field.type === "image" || field.type === "file") {
     return (
       <div className="flex flex-col gap-[8px]">
         {label}
-        <label className="h-[80px] rounded-[10px] border border-dashed border-[#C0BDB4] bg-white flex items-center justify-center gap-[8px] text-[13px] text-[#A5A5A5] cursor-pointer hover:border-[#262626] hover:text-[#262626] transition-colors">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-            <rect
-              x="1.5"
-              y="3.5"
-              width="13"
-              height="10"
-              rx="1.5"
-              stroke="currentColor"
-              strokeWidth="1.3"
-            />
-            <circle
-              cx="5.5"
-              cy="7"
-              r="1.2"
-              stroke="currentColor"
-              strokeWidth="1.3"
-            />
-            <path
-              d="M1.5 11l3.5-2.5 2.5 2 2-1.5 4 3"
-              stroke="currentColor"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {value ? (value as File).name : "Click to upload image"}
-          <input
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onChange(file);
-            }}
-          />
-        </label>
-        {previewUrl && (
-          <Image
-            src={previewUrl}
-            alt="Preview"
-            className="h-[120px] w-full object-cover rounded-[10px]"
-            width={720}
-            height={120}
-          />
-        )}
+        <UploadBox id={id} kind={field.type} value={value} onChange={onChange} />
       </div>
     );
   }

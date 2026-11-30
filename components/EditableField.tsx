@@ -1,387 +1,358 @@
 "use client";
 
 import { useState } from "react";
+import { Calendar, ChevronDown, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
+import { AddFieldMenu, FieldActionsMenu, IconButton, type AddChoice } from "@/components/forms/FieldMenus";
+import { DEFAULT_WORD_LIMIT, isKonfolioLinkField, isMerchandiseField } from "@/components/FieldRenderer";
+import { OPTION_TYPES, isQuestionType, normalizeType, type Field } from "@/lib/formFieldPresets";
 
-export type Field = {
-  id: string;
-  type: string;
-  label: string;
-  field_key: string;
-  required: boolean;
-  placeholder: string;
-  options: string[];
-  sortOrder: number;
-  page: number;
-  conditional?: {
-    fieldKey: string;
-    value: string;
-  };
+export type { Field };
+
+const LABEL = "font-inter text-[17px] leading-[140%] text-[#262626]";
+const ASTERISK = "font-inter text-[17px] leading-[140%] text-[#DC2626]";
+const OPTION_TEXT = "font-inter text-[15px] leading-[140%] text-[#262626]";
+const PREVIEW_BOX =
+  "flex h-[40px] w-full items-center justify-between rounded-[8px] border border-[#A5A5A5]/50 bg-white px-[16px] font-inter text-[15px] text-[#A5A5A5]";
+const GHOST = "font-inter text-[15px] leading-[140%] text-[#D3D3D3] transition-colors hover:text-[#A5A5A5]";
+const HELP_TEXT = "m-0 font-inter text-[12px] leading-[130%] text-[#A5A5A5]";
+const REVEAL =
+  "opacity-0 transition-opacity group-hover/field:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100";
+
+type Props = {
+  field: Field;
+  isProtected: boolean;
+  /** "side": show + beside the field. "label": no + (fields inside a group use the group rail) */
+  controls?: "side" | "label";
+  onChange: (updates: Partial<Field>) => void;
+  onDelete: () => void;
+  onDuplicate: () => void;
+  onAdd: (choice: AddChoice) => void;
 };
+
+/** Text input that grows with its content */
+function InlineInput({
+  value,
+  onChange,
+  placeholder,
+  label,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  label: string;
+  className: string;
+}) {
+  return (
+    <span className="inline-grid min-w-[3ch] max-w-full">
+      <span aria-hidden="true" className={`invisible col-start-1 row-start-1 whitespace-pre ${className}`}>
+        {value || placeholder}
+      </span>
+      <input
+        value={value}
+        placeholder={placeholder}
+        aria-label={label}
+        size={1}
+        onChange={(e) => onChange(e.target.value)}
+        className={`col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none placeholder:text-[#A5A5A5] ${className}`}
+      />
+    </span>
+  );
+}
+
+function OptionMark({ type, faded = false }: { type: "radio" | "checkbox"; faded?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`h-[16px] w-[16px] shrink-0 border ${type === "radio" ? "rounded-full" : "rounded-[3px]"} ${
+        faded ? "border-[#D3D3D3]" : "border-[#262626]"
+      }`}
+    />
+  );
+}
+
+function OptionList({
+  mark,
+  options,
+  onSet,
+  onRemove,
+  onAdd,
+}: {
+  mark?: "radio" | "checkbox";
+  options: string[];
+  onSet: (index: number, value: string) => void;
+  onRemove: (index: number) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="flex max-w-[450px] flex-col gap-[8px]">
+      {options.map((opt, i) => (
+        <div key={i} className="group/opt flex items-center gap-[8px]">
+          {mark && <OptionMark type={mark} />}
+          <input
+            value={opt}
+            onChange={(e) => onSet(i, e.target.value)}
+            placeholder="Option"
+            aria-label={`Option ${i + 1}`}
+            className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-[#D3D3D3] ${OPTION_TEXT}`}
+          />
+          <button
+            type="button"
+            aria-label={`Delete option ${i + 1}`}
+            onClick={() => onRemove(i)}
+            className="shrink-0 cursor-pointer text-[#262626] opacity-0 transition-opacity hover:text-[#FF4603] focus-visible:opacity-100 group-hover/opt:opacity-100"
+          >
+            <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+          </button>
+        </div>
+      ))}
+      <button type="button" onClick={onAdd} className={`flex cursor-pointer items-center gap-[8px] text-left ${GHOST}`}>
+        {mark ? <OptionMark type={mark} faded /> : <span aria-hidden="true">+</span>}
+        Add Option
+      </button>
+    </div>
+  );
+}
 
 export default function EditableField({
   field,
   isProtected,
-  onLabelChange,
+  controls = "side",
+  onChange,
   onDelete,
-  onOptionAdd,
-  onOptionChange,
-  onOptionDelete,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  onToggleRequired,
-  onPlaceholderChange,
-}: {
-  field: Field;
-  isProtected: boolean;
-  onLabelChange: (val: string) => void;
-  onDelete: () => void;
-  onOptionAdd: () => void;
-  onOptionChange: (i: number, val: string) => void;
-  onOptionDelete: (i: number) => void;
-  onDragStart?: () => void;
-  onDragOver?: (e: React.DragEvent) => void;
-  onDrop?: () => void;
-  onToggleRequired?: () => void;
-  onPlaceholderChange?: (val: string) => void;
-}) {
-  const [editingLabel, setEditingLabel] = useState(false);
-  const [isDragOver, setIsDragOver] = useState(false);
+  onDuplicate,
+  onAdd,
+}: Props) {
   const [commonTagsOpen, setCommonTagsOpen] = useState(false);
-  const isMerch =
-    field.field_key === "merchandise" ||
-    field.label.trim().toLowerCase() === "your merchandise";
 
-  return (
-    <div
-      className={`flex flex-col gap-[8px] group rounded-[8px] transition-colors ${isDragOver ? "bg-[#F7F7F7] ring-1 ring-[#E9E9E9]" : ""}`}
-      draggable
-      onDragStart={onDragStart}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setIsDragOver(true);
-        onDragOver?.(e);
-      }}
-      onDragLeave={() => setIsDragOver(false)}
-      onDrop={() => {
-        setIsDragOver(false);
-        onDrop?.();
-      }}
-    >
-      {/* Label row */}
-      <div className="flex items-center gap-[8px]">
-        <div className="opacity-0 group-hover:opacity-100 cursor-grab text-[#C0BDB4] shrink-0 -ml-[20px]">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-            <circle cx="5" cy="4" r="1.2" fill="currentColor" />
-            <circle cx="5" cy="8" r="1.2" fill="currentColor" />
-            <circle cx="5" cy="12" r="1.2" fill="currentColor" />
-            <circle cx="11" cy="4" r="1.2" fill="currentColor" />
-            <circle cx="11" cy="8" r="1.2" fill="currentColor" />
-            <circle cx="11" cy="12" r="1.2" fill="currentColor" />
-          </svg>
-        </div>
-        {field.type !== "plain_text" && editingLabel ? (
-          <input
-            autoFocus
-            value={field.label}
-            onChange={(e) => onLabelChange(e.target.value)}
-            onBlur={() => setEditingLabel(false)}
-            onKeyDown={(e) => e.key === "Enter" && setEditingLabel(false)}
-            className="flex-1 text-[14px] text-[#262626] border-b border-[#C0BDB4] outline-none bg-transparent pb-[1px]"
-          />
-        ) : (
-          <button
-            onClick={() => setEditingLabel(true)}
-            className="flex items-center gap-[6px] text-[14px] text-[#262626] hover:opacity-70 text-left"
-          >
-            {field.label}
-            {field.required && <span className="text-[#C0BDB4]">*</span>}
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 16 16"
-              fill="none"
-              className="opacity-0 group-hover:opacity-100 shrink-0"
-            >
-              <path
-                d="M11 2a1.5 1.5 0 0 1 2.1 2.1L5 12.2l-3 .8.8-3L11 2Z"
-                stroke="#A5A5A5"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        )}
-        <div className="opacity-0 group-hover:opacity-100 ml-auto flex items-center gap-[8px] shrink-0">
-          {field.type !== "plain_text" && (
-            <button
-              onClick={onToggleRequired}
-              className={`text-[11px] px-[8px] py-[2px] rounded-full border transition-colors ${
-                field.required
-                  ? "border-[#262626] text-[#262626]"
-                  : "border-[#E9E9E9] text-[#A5A5A5]"
-              }`}
-            >
-              {field.required ? "Required" : "Optional"}
-            </button>
-          )}
+  const type = normalizeType(field.type);
+  const options = field.options ?? [];
+  const question = isQuestionType(type);
 
-          {!isProtected && (
-            <button
-              onClick={onDelete}
-              className="text-[#C0BDB4] hover:text-[#A32D2D]"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                <path
-                  d="M3 3l10 10M13 3L3 13"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-          )}
-        </div>
-      </div>
+  const setOptions = (next: string[]) => onChange({ options: next });
+  const setOption = (i: number, value: string) => setOptions(options.map((o, j) => (j === i ? value : o)));
+  const removeOption = (i: number) => setOptions(options.filter((_, j) => j !== i));
+  const addOption = () => setOptions([...options, `Option ${options.length + 1}`]);
 
-      {/* Input preview */}
-      {field.type === "short_text" || field.type === "text" ? (
-        <input
-          type="text"
-          disabled
-          placeholder={field.placeholder || field.label}
-          className="h-[48px] rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] text-[14px] text-[#C0BDB4] outline-none cursor-default"
-        />
-      ) : field.type === "date" ? (
-        <input
-          type="date"
-          disabled
-          className="h-[48px] rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] text-[14px] text-[#C0BDB4] outline-none cursor-default"
-        />
-      ) : field.type === "radio" ? (
-        <div className="flex flex-col gap-[8px]">
-          {(field.options ?? []).map((opt, i) => (
-            <div key={i} className="flex items-center gap-[8px] group/opt">
-              <div className="w-[18px] h-[18px] rounded-full border-[1.5px] border-[#C0BDB4] shrink-0" />
+  const changeType = (next: string) => {
+    const updates: Partial<Field> = { type: next };
+    if (OPTION_TYPES.has(next) && options.length === 0) updates.options = ["Option 1"];
+    if (next === "long_text" && !field.wordLimit) updates.wordLimit = DEFAULT_WORD_LIMIT;
+    onChange(updates);
+  };
+
+  const actions = (
+    <FieldActionsMenu
+      currentType={type}
+      canChangeType={question && !isProtected}
+      canToggleRequired={question}
+      canDelete={!isProtected}
+      required={field.required}
+      onChangeType={changeType}
+      onDuplicate={onDuplicate}
+      onToggleRequired={() => onChange({ required: !field.required })}
+      onDelete={onDelete}
+    />
+  );
+
+  const renderBody = () => {
+    switch (type) {
+      case "short_text": {
+        const konfolio = isKonfolioLinkField(field);
+        return (
+          <>
+            <div className={PREVIEW_BOX}>{field.placeholder || (konfolio ? "https://konfolio.com/" : "")}</div>
+            {konfolio && <p className={`${HELP_TEXT} mt-[4px]`}>Konfolio does not show preview of external portfolios.</p>}
+          </>
+        );
+      }
+
+      case "long_text":
+        return (
+          <>
+            <div className="h-[120px] w-full rounded-[8px] border border-[#A5A5A5]/50 bg-white" />
+            <label className="mt-[8px] flex items-center justify-end gap-[6px] font-inter text-[12px] text-[#A5A5A5]">
               <input
-                value={opt}
-                onChange={(e) => onOptionChange(i, e.target.value)}
-                className="flex-1 text-[14px] text-[#262626] border-b border-transparent focus:border-[#C0BDB4] outline-none bg-transparent"
+                type="number"
+                min={1}
+                value={field.wordLimit ?? ""}
+                placeholder={String(DEFAULT_WORD_LIMIT)}
+                onChange={(e) =>
+                  onChange({ wordLimit: e.target.value === "" ? undefined : Math.max(1, Number(e.target.value)) })
+                }
+                className="w-[40px] border-0 border-b border-[#A5A5A5] bg-transparent text-right text-[#A5A5A5] outline-none [appearance:textfield] focus:border-[#262626] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               />
-              <button
-                onClick={() => onOptionDelete(i)}
-                className="opacity-0 group-hover/opt:opacity-100 text-[#C0BDB4] hover:text-[#A32D2D]"
-              >
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                  <path
-                    d="M3 3l10 10M13 3L3 13"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            </div>
-          ))}
-          <button
-            onClick={onOptionAdd}
-            className="self-start text-[12px] text-[#A5A5A5] hover:text-[#262626]"
-          >
-            + Add option
-          </button>
-        </div>
-      ) : field.type === "checkbox" ? (
-        <div className="flex flex-col gap-[8px]">
-          {(field.options ?? []).map((opt, i) => (
-            <div key={i} className="flex items-center gap-[8px] group/opt">
-              <div className="w-[16px] h-[16px] rounded-[3px] border border-[#C0BDB4] shrink-0" />
-              <input
-                value={opt}
-                onChange={(e) => onOptionChange(i, e.target.value)}
-                className="flex-1 text-[14px] text-[#262626] border-b border-transparent focus:border-[#C0BDB4] outline-none bg-transparent"
-              />
-              <button
-                onClick={() => onOptionDelete(i)}
-                className="opacity-0 group-hover/opt:opacity-100 text-[#C0BDB4] hover:text-[#A32D2D]"
-              >
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                  <path
-                    d="M3 3l10 10M13 3L3 13"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            </div>
-          ))}
-          <button
-            onClick={onOptionAdd}
-            className="self-start text-[12px] text-[#A5A5A5] hover:text-[#262626]"
-          >
-            + Add option
-          </button>
-        </div>
-      ) : field.type === "dropdown" || field.type === "select" ? (
-        <div className="flex flex-col gap-[8px]">
-          <div className="relative">
-            <select
-              disabled
-              className="w-full h-[48px] rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] text-[14px] text-[#C0BDB4] appearance-none outline-none cursor-default"
-            >
-              <option>Select</option>
-              {(field.options ?? []).map((opt, i) => (
-                <option key={i}>{opt}</option>
-              ))}
-            </select>
-            <svg
-              className="absolute right-[14px] top-1/2 -translate-y-1/2 pointer-events-none"
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-            >
-              <path
-                d="M4 6l4 4 4-4"
-                stroke="#C0BDB4"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+              word limit
+            </label>
+          </>
+        );
+
+      case "date":
+        return (
+          <div className={PREVIEW_BOX}>
+            MM / DD / YYYY
+            <Calendar aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
           </div>
-          {/* Editable options list */}
-          {isMerch ? (
-            <div className="flex flex-col gap-[6px]">
+        );
+
+      case "radio":
+      case "checkbox":
+        return <OptionList mark={type} options={options} onSet={setOption} onRemove={removeOption} onAdd={addOption} />;
+
+      case "dropdown":
+        return (
+          <>
+            <div className={PREVIEW_BOX}>
+              Select
+              <ChevronDown aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+            </div>
+            {isMerchandiseField(field) ? (
+              <div className="mt-[8px] flex max-w-[450px] flex-col gap-[6px]">
+                <button
+                  type="button"
+                  aria-expanded={commonTagsOpen}
+                  onClick={() => setCommonTagsOpen((v) => !v)}
+                  className={`flex cursor-pointer items-center justify-between ${OPTION_TEXT}`}
+                >
+                  Common Tags
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`h-4 w-4 transition-transform ${commonTagsOpen ? "rotate-180" : ""}`}
+                    strokeWidth={1.5}
+                  />
+                </button>
+                {commonTagsOpen ? (
+                  <OptionList options={options} onSet={setOption} onRemove={removeOption} onAdd={addOption} />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommonTagsOpen(true);
+                      addOption();
+                    }}
+                    className={`cursor-pointer text-left ${GHOST}`}
+                  >
+                    + Add Option
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="mt-[8px]">
+                <OptionList options={options} onSet={setOption} onRemove={removeOption} onAdd={addOption} />
+              </div>
+            )}
+          </>
+        );
+
+      case "image":
+      case "file":
+        return (
+          <div className="flex h-[140px] w-full flex-col items-center justify-center gap-[8px] rounded-[15px] border border-[#E5E5E5] bg-white text-center font-inter text-[14px] leading-[140%] text-[#A5A5A5]">
+            {type === "image" ? (
+              <ImageIcon aria-hidden="true" className="h-10 w-10" strokeWidth={1.25} />
+            ) : (
+              <FileText aria-hidden="true" className="h-10 w-10" strokeWidth={1.25} />
+            )}
+            <span>
+              Drop {type} here or
+              <br />
+              click to open files
+            </span>
+          </div>
+        );
+
+      case "plain_text": {
+        const heading = field.textStyle === "heading";
+        return (
+          <div className="flex items-end gap-[12px] border-b border-transparent pb-[6px] transition-colors focus-within:border-[#D3D3D3] group-hover/field:border-[#D3D3D3]">
+            <textarea
+              value={field.placeholder}
+              onChange={(e) => onChange({ placeholder: e.target.value })}
+              placeholder="As the wise once said…"
+              aria-label="Body text"
+              rows={1}
+              className={`min-h-[24px] min-w-0 flex-1 resize-none bg-transparent font-inter leading-[140%] outline-none placeholder:text-[#D3D3D3] [field-sizing:content] ${
+                heading ? "text-[20px] text-[#262626]" : "text-[15px] text-[#A5A5A5]"
+              }`}
+            />
+            <div className={`flex shrink-0 items-center gap-[10px] font-inter text-[14px] ${REVEAL}`}>
               <button
                 type="button"
-                onClick={() => setCommonTagsOpen((v) => !v)}
-                aria-expanded={commonTagsOpen}
-                className="flex items-center justify-between py-[6px] text-[14px] text-[#262626]"
+                aria-label="Heading style"
+                aria-pressed={heading}
+                onClick={() => onChange({ textStyle: "heading" })}
+                className={`cursor-pointer ${heading ? "text-[#262626]" : "text-[#A5A5A5] hover:text-[#262626]"}`}
               >
-                Common Tags
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  className={`transition-transform ${commonTagsOpen ? "rotate-180" : ""}`}
-                >
-                  <path
-                    d="M4 6l4 4 4-4"
-                    stroke="#262626"
-                    strokeWidth="1.3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                H
               </button>
-              {commonTagsOpen &&
-                (field.options ?? []).map((opt, i) => (
-                  <div key={i} className="flex items-center gap-[8px] group/opt pl-[4px]">
-                    <input
-                      value={opt}
-                      onChange={(e) => onOptionChange(i, e.target.value)}
-                      className="flex-1 text-[13px] text-[#262626] border-b border-transparent focus:border-[#C0BDB4] outline-none bg-transparent"
-                    />
-                    <button
-                      onClick={() => onOptionDelete(i)}
-                      className="opacity-0 group-hover/opt:opacity-100 text-[#C0BDB4] hover:text-[#A32D2D]"
-                    >
-                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                        <path
-                          d="M3 3l10 10M13 3L3 13"
-                          stroke="currentColor"
-                          strokeWidth="1.4"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    </button>
-                  </div>
-                ))}
               <button
-                onClick={() => {
-                  setCommonTagsOpen(true);
-                  onOptionAdd();
-                }}
-                className="self-start text-[14px] text-[#C0BDB4] hover:text-[#262626]"
+                type="button"
+                aria-label="Body style"
+                aria-pressed={!heading}
+                onClick={() => onChange({ textStyle: "body" })}
+                className={`cursor-pointer ${!heading ? "text-[#262626]" : "text-[#A5A5A5] hover:text-[#262626]"}`}
               >
-                + Add Option
+                Aa
               </button>
             </div>
-          ) : (
-          <div className="flex flex-col gap-[6px] pl-[4px]">
-            {(field.options ?? []).map((opt, i) => (
-              <div key={i} className="flex items-center gap-[8px] group/opt">
-                <span className="text-[12px] text-[#A5A5A5]">—</span>
-                <input
-                  value={opt}
-                  onChange={(e) => onOptionChange(i, e.target.value)}
-                  className="flex-1 text-[13px] text-[#262626] border-b border-transparent focus:border-[#C0BDB4] outline-none bg-transparent"
-                />
-                <button
-                  onClick={() => onOptionDelete(i)}
-                  className="opacity-0 group-hover/opt:opacity-100 text-[#C0BDB4] hover:text-[#A32D2D]"
-                >
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                    <path
-                      d="M3 3l10 10M13 3L3 13"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </button>
-              </div>
-            ))}
-            <button
-              onClick={onOptionAdd}
-              className="self-start text-[12px] text-[#A5A5A5] hover:text-[#262626]"
-            >
-              + Add option
-            </button>
+            {actions}
           </div>
+        );
+      }
+
+      case "divider":
+        return (
+          <div className="py-[12px]">
+            <hr className="m-0 border-0 border-t border-[#A5A5A5]" />
+          </div>
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  // Line + up with the label row (choices, text) or the input row (inputs)
+  const sideTop =
+    type === "divider"
+      ? "top-1/2 -translate-y-1/2"
+      : type === "radio" || type === "checkbox" || type === "plain_text"
+        ? "top-0 h-[24px]"
+        : "top-[32px] h-[40px]";
+
+  return (
+    <div className="group/field relative">
+      {question && (
+        <div className="mb-[8px] flex items-center justify-between gap-[12px]">
+          {/* Asterisk follows the text, same as the published form */}
+          <span className="flex min-w-0 items-center">
+            <InlineInput
+              value={field.label}
+              onChange={(label) => onChange({ label })}
+              placeholder="Question"
+              label="Question"
+              className={LABEL}
+            />
+            {field.required && <span className={`ml-[5px] ${ASTERISK}`}>*</span>}
+          </span>
+          {/* Question options at the far right of the field */}
+          <span className={`shrink-0 ${REVEAL}`}>{actions}</span>
+        </div>
+      )}
+
+      {renderBody()}
+
+      {controls === "side" && (
+        // Padding (not margin) keeps hover alive while moving to the button
+        <div className={`absolute left-full flex items-center gap-[8px] pl-[12px] ${sideTop} ${REVEAL}`}>
+          <AddFieldMenu onSelect={onAdd} />
+          {type === "divider" && (
+            <IconButton label="Delete divider" onClick={onDelete}>
+              <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
+            </IconButton>
           )}
         </div>
-      ) : field.type === "image" ? (
-        <div className="h-[80px] rounded-[10px] border border-dashed border-[#C0BDB4] bg-white flex items-center justify-center gap-[8px] text-[13px] text-[#C0BDB4] cursor-default">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-            <rect
-              x="1.5"
-              y="3.5"
-              width="13"
-              height="10"
-              rx="1.5"
-              stroke="currentColor"
-              strokeWidth="1.3"
-            />
-            <circle
-              cx="5.5"
-              cy="7"
-              r="1.2"
-              stroke="currentColor"
-              strokeWidth="1.3"
-            />
-            <path
-              d="M1.5 11l3.5-2.5 2.5 2 2-1.5 4 3"
-              stroke="currentColor"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          Upload image
-        </div>
-      ) : field.type === "plain_text" ? (
-        <textarea
-          value={field.placeholder}
-          onChange={(e) => onPlaceholderChange?.(e.target.value)}
-          placeholder="Write instructions or context for applicants..."
-          rows={3}
-          className="w-full rounded-[10px] border border-dashed border-[#E9E9E9] bg-[#FAFAFA] px-[14px] py-[12px] text-[14px] text-[#262626] outline-none resize-none"
-        />
-      ) : null}
+      )}
     </div>
   );
 }
