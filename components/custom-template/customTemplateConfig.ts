@@ -98,7 +98,6 @@ export function snapGrid(profileFormat: ProfileFormat, columns: number, rows: nu
 export const BACKGROUND_REQUIREMENTS = [
   "Transparent PNG or SVG with a minimum of 1980×1080px (16:9)",
   "Must be in black, white, or grays to allow creative freedom in portfolios",
-  "Allow 3-5 business days for our team to review your template",
 ]
 
 export const DEFAULT_CONFIG: CustomTemplateConfig = {

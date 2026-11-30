@@ -21,16 +21,18 @@ import { CustomTemplateSlot } from "./CustomTemplateCard";
 import { Checkbox, ProductCard, QuantityStepper, SelectField } from "./ui";
 
 // Swap for an id check (or a flag on the add-on in lib/checkout) once you know the id
-const isCustomTemplateAddOn = (addOn: { name: string }) =>
-  addOn.name === "Customized Portfolio Template";
+const isCustomTemplateAddOn = (addOn: { id: string }) => addOn.id === "portfolio-template";
 
 type CheckoutProps = {
   plan?: Plan;
   /** Add-on to start with 1 unit in the cart (from ?addon=) */
   initialAddOnId?: string;
+  /** Raw ?plan / ?addon values, sent back unchanged by the template editor */
+  planParam?: string;
+  addonParam?: string;
 };
 
-export function Checkout({ plan, initialAddOnId }: CheckoutProps) {
+export function Checkout({ plan, initialAddOnId, planParam, addonParam }: CheckoutProps) {
   const router = useRouter();
   const preselected = getAddOnProduct(initialAddOnId);
   const audience: Audience = plan ? getAudience(plan) : preselected?.audience ?? "organizer";
@@ -80,6 +82,14 @@ export function Checkout({ plan, initialAddOnId }: CheckoutProps) {
       next[index] = formId;
       return { ...s, [id]: next };
     });
+  };
+
+  // Link to the template editor, carrying ?plan / ?addon so Done can return here
+  const customTemplateHref = (slot: number) => {
+    const params = new URLSearchParams({ slot: String(slot) });
+    if (planParam) params.set("plan", planParam);
+    if (addonParam) params.set("addon", addonParam);
+    return `/custom-template?${params}`;
   };
 
   // One cart line per unit, matching the design
@@ -228,7 +238,12 @@ export function Checkout({ plan, initialAddOnId }: CheckoutProps) {
                 {/* One Create box / summary card per unit */}
                 {isTemplate &&
                   Array.from({ length: qty }, (_, i) => (
-                    <CustomTemplateSlot key={i} slot={i} template={customTemplates[i]} />
+                    <CustomTemplateSlot
+                      key={i}
+                      slot={i}
+                      template={customTemplates[i]}
+                      href={customTemplateHref(i)}
+                    />
                   ))}
               </div>
             );

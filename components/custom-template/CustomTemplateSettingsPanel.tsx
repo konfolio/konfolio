@@ -146,7 +146,6 @@ export default function CustomTemplateSettingsPanel({
           </h3>
           <div className="mt-[15px]">
             <SelectField
-              label="Format"
               value={config.profileFormat}
               options={PROFILE_FORMAT_OPTIONS}
               onChange={setProfileFormat}
@@ -176,7 +175,6 @@ export default function CustomTemplateSettingsPanel({
           </h3>
           <div className="mt-[15px]">
             <SelectField
-              label="Format"
               value={config.imageFormat}
               options={IMAGE_FORMAT_OPTIONS}
               onChange={(imageFormat) => onChange({ imageFormat })}

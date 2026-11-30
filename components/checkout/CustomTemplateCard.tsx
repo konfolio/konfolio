@@ -16,18 +16,26 @@ function templateSpecs(c: CustomTemplateConfig): [string, string][] {
 }
 
 /** Create box until the slot has a saved template, then the summary card */
-export function CustomTemplateSlot({ slot, template }: { slot: number; template?: CustomTemplateConfig }) {
+type CustomTemplateSlotProps = {
+  slot: number
+  template?: CustomTemplateConfig
+  /** Editor URL; falls back to slot-only if not given */
+  href?: string
+}
+
+export function CustomTemplateSlot({ slot, template, href }: CustomTemplateSlotProps) {
+  const editHref = href ?? templateHref(slot)
   return template ? (
-    <CustomTemplateSummaryCard slot={slot} template={template} />
+    <CustomTemplateSummaryCard template={template} href={editHref} />
   ) : (
-    <CreateCustomTemplateCard slot={slot} />
+    <CreateCustomTemplateCard href={editHref} />
   )
 }
 
-function CreateCustomTemplateCard({ slot }: { slot: number }) {
+function CreateCustomTemplateCard({ href }: { href: string }) {
   return (
     <Link
-      href={templateHref(slot)}
+      href={href}
       className="flex h-[60px] items-center justify-between rounded-[15px] bg-white px-5 text-body-plus text-black shadow-card transition-opacity hover:opacity-80"
     >
       <span>Create Custom Template</span>
@@ -36,12 +44,12 @@ function CreateCustomTemplateCard({ slot }: { slot: number }) {
   )
 }
 
-function CustomTemplateSummaryCard({ slot, template }: { slot: number; template: CustomTemplateConfig }) {
+function CustomTemplateSummaryCard({ template, href }: { template: CustomTemplateConfig; href: string }) {
   return (
     <div className="flex flex-col gap-[15px] rounded-[15px] bg-white p-5 shadow-card">
       <div className="flex items-center justify-between gap-4">
         <p className="text-body-plus text-black">{TEMPLATE_NAME}</p>
-        <Link href={templateHref(slot)} className="text-body text-[#999999] underline hover:text-black">
+        <Link href={href} className="text-body text-[#999999] underline hover:text-black">
           Edit
         </Link>
       </div>

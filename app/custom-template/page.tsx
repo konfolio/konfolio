@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { supabase } from "@/lib/supabase/browser"
 import { useRouter } from "next/navigation"
 
 import Navbar from "@/components/Navbar"
@@ -22,7 +23,6 @@ import {
 import { loadCustomTemplate, saveCustomTemplate } from "@/lib/customTemplateStorage"
 
 // Pages can't take custom props, so these live here
-const ORGANIZATION_NAME = "Organization Name" // TODO: from the signed-in org
 const CHECKOUT_PATH = "/checkout" // TODO: match your checkout route
 const HELP_HREF = "/help"
 const EXAMPLES_HREF: string | undefined = undefined
@@ -40,6 +40,37 @@ function initConfig(initial?: Partial<CustomTemplateConfig>): CustomTemplateConf
 
 export default function CustomTemplatePage() {
   const router = useRouter()
+  // Signed-in user's organization name (same source as Navbar). null = loading
+  const [organizationName, setOrganizationName] = useState<string | null>(null)
+
+  useEffect(() => {
+    let mounted = true
+
+    async function loadOrganization() {
+      const { data } = await supabase.auth.getSession()
+      const user = data.session?.user
+      if (!user) {
+        if (mounted) setOrganizationName("")
+        return
+      }
+
+      const { data: p, error } = await supabase
+        .from("profiles")
+        .select("organization, business_name")
+        .eq("id", user.id)
+        .maybeSingle()
+
+      if (!mounted) return
+      setOrganizationName(
+        error || !p ? "" : String(p.organization ?? "").trim() || String(p.business_name ?? "").trim()
+      )
+    }
+
+    loadOrganization()
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   const [config, setConfig] = useState<CustomTemplateConfig>(() => initConfig())
   const patch = useCallback((p: Partial<CustomTemplateConfig>) => setConfig((c) => ({ ...c, ...p })), [])
@@ -53,20 +84,36 @@ export default function CustomTemplatePage() {
 
   // Which slot this page edits (from ?slot=); read after mount, no Suspense needed
   const slotRef = useRef(0)
+  // Checkout URL to return to, with its ?plan / ?addon params
+  const checkoutHrefRef = useRef(CHECKOUT_PATH)
 
   useEffect(() => {
-    const n = Number(new URLSearchParams(window.location.search).get("slot"))
+    const params = new URLSearchParams(window.location.search)
+
+    const n = Number(params.get("slot"))
     slotRef.current = Number.isInteger(n) && n >= 0 ? n : 0
+
+    const back = new URLSearchParams()
+    for (const key of ["plan", "addon"]) {
+      const value = params.get(key)
+      if (value) back.set(key, value)
+    }
+    const qs = back.toString()
+    checkoutHrefRef.current = qs ? `${CHECKOUT_PATH}?${qs}` : CHECKOUT_PATH
+
     const saved = loadCustomTemplate(slotRef.current)
     if (saved) setConfig(initConfig(saved))
   }, [])
 
   /* ---------- navigation ---------- */
+  // Back arrow: return to the previous page, or checkout on direct visits
   const goBackToCheckout = () => {
-    // back() keeps checkout's ?plan / ?addon params; push() covers direct visits
     if (window.history.length > 1) router.back()
-    else router.push(CHECKOUT_PATH)
+    else router.push(checkoutHrefRef.current)
   }
+
+  // Done: always go to checkout with its plan / add-on
+  const goToCheckout = () => router.push(checkoutHrefRef.current)
 
   /* ---------- background files ---------- */
   const filesRef = useRef<CustomTemplateFiles>({})
@@ -146,7 +193,7 @@ export default function CustomTemplatePage() {
     setBusy("done")
     try {
       await saveCustomTemplate(slotRef.current, config, filesRef.current)
-      goBackToCheckout()
+      goToCheckout()
     } finally {
       setBusy(null)
     }
@@ -155,7 +202,7 @@ export default function CustomTemplatePage() {
   return (
     <div className="flex min-h-dvh w-full flex-col bg-[#F7F7F7] lg:h-dvh">
       <Navbar />
-      <div className="mx-auto flex w-full max-w-[1550px] max-h-[950px] flex-1 flex-col gap-5 px-5 pb-10 pt-[30px] lg:min-h-0 lg:px-12 lg:pt-[60px]">
+      <div className="mx-auto flex w-full max-w-[1550px] max-h-[960px] flex-1 flex-col gap-5 px-5 py-[40px] lg:my-auto lg:min-h-0 lg:px-12">
         {/* Breadcrumb row */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-[15px]">
@@ -172,7 +219,12 @@ export default function CustomTemplatePage() {
                 <li>Custom Portfolio Template</li>
                 <li aria-hidden="true">/</li>
                 <li aria-current="page" className="truncate">
-                  {ORGANIZATION_NAME}
+                  {organizationName === null ? (
+                    // Loading placeholder so the wrong text doesn't flash
+                    <span className="inline-block h-[1em] w-[140px] animate-pulse rounded bg-black/10 align-middle" />
+                  ) : (
+                    organizationName || "Your Organization"
+                  )}
                 </li>
               </ol>
             </nav>
@@ -191,7 +243,7 @@ export default function CustomTemplatePage() {
           </div>
         </div>
 
-        {/* Preview + settings: fills the remaining height on laptop */}
+        {/* Preview + settings: fills the remaining height on laptop, never shorter than 760px */}
         <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row">
           <CustomTemplatePreview config={config} onChangeSlotLabel={setSlotLabel} className="lg:h-full lg:min-w-0 lg:flex-1" />
           <CustomTemplateSettingsPanel
