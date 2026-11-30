@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Plus } from "lucide-react";
 
-const AVAILABLE_TAGS = [
+export const FORM_TAGS = [
   "No AI",
   "Tables Provided",
   "Chairs Provided",
@@ -16,82 +17,77 @@ const AVAILABLE_TAGS = [
   "No Resale",
 ];
 
-export default function TagPicker({
-  selected,
-  onChange,
-}: {
+type Props = {
   selected: string[];
-  onChange: (tags: string[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
+  onChange: (next: string[]) => void;
+  /** Override the tag list if it lives elsewhere */
+  options?: string[];
+};
 
-  const toggle = (tag: string) => {
-    const next = selected.includes(tag)
-      ? selected.filter((t) => t !== tag)
-      : [...selected, tag];
-    onChange(next);
-  };
+export default function TagPicker({ selected, onChange, options = FORM_TAGS }: Props) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Close on outside click or Escape
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  // New tags go first, so they show up right after "+ Tag"
+  const toggle = (tag: string) =>
+    onChange(selected.includes(tag) ? selected.filter((t) => t !== tag) : [tag, ...selected]);
 
   return (
-    <div className="relative self-start">
+    <div ref={ref} className="relative self-start">
       <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="h-[32px] px-[16px] rounded-full border border-[#E9E9E9] text-[13px] text-[#A5A5A5] hover:opacity-70 flex items-center gap-[6px]"
+        className="flex h-[30px] cursor-pointer items-center gap-[6px] rounded-full border border-[#A5A5A5] px-[15px] font-inter text-[15px] text-[#A5A5A5] transition-colors hover:border-[#262626] hover:text-[#262626]"
       >
-        {selected.length > 0 ? (
-          <span className="text-[#262626]">
-            {selected.length} tag{selected.length !== 1 ? "s" : ""}
-          </span>
-        ) : (
-          <span>+ Tag</span>
-        )}
-        <svg
-          width="10"
-          height="10"
-          viewBox="0 0 16 16"
-          fill="none"
-          className={`transition-transform ${open ? "rotate-180" : ""}`}
-        >
-          <path
-            d="M4 6l4 4 4-4"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <Plus aria-hidden="true" className="h-[14px] w-[14px]" strokeWidth={1.5} />
+        Tag
       </button>
 
       {open && (
-        <>
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-[36px] z-20 bg-[#1C1C1C] rounded-[14px] overflow-hidden min-w-[240px] shadow-[0_8px_32px_rgba(0,0,0,0.24)]">
-            <div className="px-[16px] py-[8px] flex items-center justify-between border-b border-white/10">
-              <span className="text-[12px] text-white/50">Add Tag</span>
+        <div
+          role="menu"
+          aria-label="Event tags"
+          className="absolute left-0 top-full z-40 mt-[8px] w-[240px] rounded-[15px] bg-white py-[10px] shadow-[2px_4px_25px_rgba(0,0,0,0.1)]"
+        >
+          {options.map((tag) => {
+            const checked = selected.includes(tag);
+            return (
               <button
-                onClick={() => setOpen(false)}
-                className="text-[12px] text-white/50 hover:text-white"
+                key={tag}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={checked}
+                onClick={() => toggle(tag)}
+                className="flex w-full cursor-pointer items-center gap-[12px] px-[20px] py-[8px] text-left font-inter text-[15px] leading-[140%] text-[#262626] transition-colors hover:bg-black/[0.03]"
               >
-                Expand
+                {/* Fixed slot so every label lines up, checked or not */}
+                <span aria-hidden="true" className="flex w-[16px] shrink-0 justify-center">
+                  {checked && <Check className="h-[16px] w-[16px]" strokeWidth={1.5} />}
+                </span>
+                {tag}
               </button>
-            </div>
-            {AVAILABLE_TAGS.map((tag) => {
-              const checked = selected.includes(tag);
-              return (
-                <button
-                  key={tag}
-                  onClick={() => toggle(tag)}
-                  className="w-full flex items-center gap-[12px] px-[16px] py-[10px] text-[14px] text-white hover:bg-white/10 text-left"
-                >
-                  <span className="w-[16px] shrink-0 text-white">
-                    {checked ? "✓" : ""}
-                  </span>
-                  {tag}
-                </button>
-              );
-            })}
-          </div>
-        </>
+            );
+          })}
+        </div>
       )}
     </div>
   );
