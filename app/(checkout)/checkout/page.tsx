@@ -15,13 +15,14 @@ export default async function CheckoutPage({
   if (!plan && !preselected) notFound();
 
   return (
-    <main className="min-h-dvh w-full bg-[#F7F7F7]">
-      <Checkout
-        // Remount when the URL changes so the cart resets
-        key={`${planId ?? ""}-${addon ?? ""}`}
-        plan={plan}
-        initialAddOnId={preselected?.product.id}
-      />
-    </main>
+    <Checkout
+      // Remount when the URL changes so the cart resets
+      key={`${planId ?? ""}-${addon ?? ""}`}
+      plan={plan}
+      initialAddOnId={preselected?.product.id}
+      // Raw values, passed back unchanged by the template editor
+      planParam={planId}
+      addonParam={addon}
+    />
   );
 }

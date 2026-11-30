@@ -77,42 +77,33 @@ export function Radio({
 
 /* ---------- Select ---------- */
 export function SelectField<T extends string>({
-  label,
   value,
   options,
   onChange,
 }: {
-  label: string
   value: T
   options: { value: T; label: string }[]
   onChange: (value: T) => void
 }) {
-  const id = useId()
   return (
-    <div className="flex flex-col gap-[10px]">
-      <label htmlFor={id} className="font-inter text-[17px] leading-[140%] text-[#262626]">
-        {label}
-      </label>
-      <div className="relative">
-        <select
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.target.value as T)}
-          className="h-[40px] w-full cursor-pointer appearance-none rounded-[8px] border border-[#D3D3D3] bg-white pl-[15px] pr-[40px] font-inter text-[17px] text-[#262626] outline-none transition-colors focus-visible:border-[#262626]"
-        >
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute right-[15px] top-1/2 flex -translate-y-1/2 text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]"
-        >
-          <ArrowDown className="h-4 w-4" />
-        </span>
-      </div>
+    <div className="relative">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as T)}
+        className="h-[40px] w-full cursor-pointer appearance-none rounded-[8px] border border-[#D3D3D3] bg-white pl-[15px] pr-[40px] font-inter text-[17px] text-[#262626] outline-none transition-colors focus-visible:border-[#262626]"
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-[15px] top-1/2 flex -translate-y-1/2 text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]"
+      >
+        <ArrowDown className="h-4 w-4" />
+      </span>
     </div>
   )
 }

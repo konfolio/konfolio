@@ -108,7 +108,7 @@ function VerticalProfile({ f }: { f: Fields }) {
 /* ---------- Horizontal: top banner ---------- */
 function HorizontalProfile({ f }: { f: Fields }) {
   return (
-    <div className="flex w-full shrink-0 flex-wrap items-start justify-between gap-[15px] bg-white px-5 py-[20px] lg:px-[64px]">
+    <div className="flex w-full shrink-0 flex-wrap items-start justify-between gap-[15px] bg-white px-5 py-[18px] lg:px-[64px]">
       <div className="flex min-w-0 items-start gap-[15px]">
         {f.profileImage ? <div className="h-[72px] w-[72px] shrink-0 rounded-[12px]" style={CHECKER} /> : null}
         <div className="flex min-w-0 flex-col items-start gap-[8px]">
@@ -118,7 +118,7 @@ function HorizontalProfile({ f }: { f: Fields }) {
         </div>
       </div>
 
-      <div className="ml-auto flex shrink-0 flex-col items-end gap-[16px]">
+      <div className="ml-auto flex shrink-0 flex-col items-end gap-[5px]">
         <PreviewLogo />
         <ContactLines f={f} align="end" />
       </div>
@@ -215,10 +215,12 @@ export default function CustomTemplatePreview({ config, className = "", editable
 
       {/* Scrolls on laptop when the rows don't fit; centred vertically when they do */}
       <div
-        className={`flex min-h-0 min-w-0 max-w-[770px] flex-1 flex-col p-[10px] lg:overflow-y-auto lg:[scrollbar-gutter:stable] ${
-            vertical ? "lg:py-[20px] lg:pl-[15px] lg:pr-[20px]" : "lg:px-[64px] lg:pb-0 lg:pt-[14px]"
+        className={`flex min-h-0 min-w-0 flex-1 flex-col p-[10px] lg:overflow-y-auto lg:[scrollbar-gutter:stable] ${
+          vertical
+            ? "max-w-[770px] lg:py-[20px] lg:pl-[15px] lg:pr-[20px]"
+            : "mx-auto w-full max-w-[1470px] lg:px-[64px] lg:pb-0 lg:pt-[14px]"
         }`}
-        >
+      >
         <div className="my-auto w-full">
             <div
             className="grid w-full"
