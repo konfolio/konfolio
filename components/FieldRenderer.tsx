@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import MerchTagsField from "@/components/fields/MerchTagsField";
+import KonfolioLinkPreview from "@/components/forms/KonfolioLinkPreview";
 
 export type Field = {
   id: string;
@@ -234,7 +235,7 @@ export default function FieldRenderer({
     return field.textStyle === "heading" ? (
       <h3 className="m-0 whitespace-pre-line font-inter text-[20px] font-normal leading-[140%] text-[#262626]">{text}</h3>
     ) : (
-      <p className="m-0 whitespace-pre-line font-inter text-[15px] leading-[140%] text-[#A5A5A5]">{text}</p>
+      <p className="m-0 whitespace-pre-line font-inter text-[15px] leading-[140%] text-[#262626]">{text}</p>
     );
   }
 
@@ -256,7 +257,7 @@ export default function FieldRenderer({
           placeholder={field.placeholder || (konfolio ? "https://konfolio.com/" : "")}
           className={INPUT}
         />
-        {konfolio && <p className={`${HELP_TEXT} -mt-[4px]`}>Konfolio does not show preview of external portfolios.</p>}
+        {konfolio && <KonfolioLinkPreview value={value} />}
       </div>
     );
   }

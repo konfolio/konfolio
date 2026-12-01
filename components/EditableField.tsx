@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Calendar, ChevronDown, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
-import { AddFieldMenu, FieldActionsMenu, IconButton, type AddChoice } from "@/components/forms/FieldMenus";
+import { useEffect, useState } from "react";
+import { Calendar, Check, ChevronDown, CornerDownRight, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
+import { AddFieldMenu, FieldActionsMenu, type AddChoice } from "@/components/forms/FieldMenus";
 import { DEFAULT_WORD_LIMIT, isKonfolioLinkField, isMerchandiseField } from "@/components/FieldRenderer";
 import { OPTION_TYPES, isQuestionType, normalizeType, type Field } from "@/lib/formFieldPresets";
 
@@ -15,18 +15,20 @@ const PREVIEW_BOX =
   "flex h-[40px] w-full items-center justify-between rounded-[8px] border border-[#A5A5A5]/50 bg-white px-[16px] font-inter text-[15px] text-[#A5A5A5]";
 const GHOST = "font-inter text-[15px] leading-[140%] text-[#D3D3D3] transition-colors hover:text-[#A5A5A5]";
 const HELP_TEXT = "m-0 font-inter text-[12px] leading-[130%] text-[#A5A5A5]";
-const REVEAL =
-  "opacity-0 transition-opacity group-hover/field:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100";
+const REVEAL = "opacity-0 transition-opacity group-hover/field:opacity-100 has-[:focus-visible]:opacity-100 group-has-[[aria-haspopup=menu][aria-expanded=true]]/field:opacity-100";
 
 type Props = {
   field: Field;
-  isProtected: boolean;
-  /** "side": show + beside the field. "label": no + (fields inside a group use the group rail) */
-  controls?: "side" | "label";
+  canMoveLeft: boolean;
+  canMoveRight: boolean;
   onChange: (updates: Partial<Field>) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onAdd: (choice: AddChoice) => void;
+  onMoveLeft: () => void;
+  onMoveRight: () => void;
+  followUps?: Record<string, number>;
+  onFollowUp?: (option: string) => void;
 };
 
 /** Text input that grows with its content */
@@ -77,35 +79,57 @@ function OptionList({
   onSet,
   onRemove,
   onAdd,
+  followUps,
+  onFollowUp,
 }: {
   mark?: "radio" | "checkbox";
   options: string[];
   onSet: (index: number, value: string) => void;
   onRemove: (index: number) => void;
   onAdd: () => void;
+  /** Follow-up count per option */
+  followUps?: Record<string, number>;
+  /** Shows "Add follow-up" on each option when set */
+  onFollowUp?: (option: string) => void;
 }) {
   return (
     <div className="flex max-w-[450px] flex-col gap-[8px]">
-      {options.map((opt, i) => (
-        <div key={i} className="group/opt flex items-center gap-[8px]">
-          {mark && <OptionMark type={mark} />}
-          <input
-            value={opt}
-            onChange={(e) => onSet(i, e.target.value)}
-            placeholder="Option"
-            aria-label={`Option ${i + 1}`}
-            className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-[#D3D3D3] ${OPTION_TEXT}`}
-          />
-          <button
-            type="button"
-            aria-label={`Delete option ${i + 1}`}
-            onClick={() => onRemove(i)}
-            className="shrink-0 cursor-pointer text-[#262626] opacity-0 transition-opacity hover:text-[#FF4603] focus-visible:opacity-100 group-hover/opt:opacity-100"
-          >
-            <Trash2 className="h-4 w-4" strokeWidth={1.5} />
-          </button>
-        </div>
-      ))}
+      {options.map((opt, i) => {
+        const count = followUps?.[opt] ?? 0;
+        return (
+          <div key={i} className="group/opt flex items-center gap-[8px]">
+            {mark && <OptionMark type={mark} />}
+            <input
+              value={opt}
+              onChange={(e) => onSet(i, e.target.value)}
+              placeholder="Option"
+              aria-label={`Option ${i + 1}`}
+              className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-[#D3D3D3] ${OPTION_TEXT}`}
+            />
+            {onFollowUp && (
+              <button
+                type="button"
+                onClick={() => onFollowUp(opt)}
+                disabled={!opt.trim()}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-[5px] font-inter text-[12px] text-[#A5A5A5] transition-[color,opacity] hover:text-[#262626] disabled:hidden ${
+                  count ? "" : "opacity-0 focus-visible:opacity-100 group-hover/opt:opacity-100"
+                }`}
+              >
+                <CornerDownRight aria-hidden="true" className="h-[14px] w-[14px]" strokeWidth={1.5} />
+                {count ? `${count} follow-up${count > 1 ? "s" : ""}` : "Add follow-up"}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={`Delete option ${i + 1}`}
+              onClick={() => onRemove(i)}
+              className="shrink-0 cursor-pointer text-[#262626] opacity-0 transition-opacity hover:text-[#FF4603] focus-visible:opacity-100 group-hover/opt:opacity-100"
+            >
+              <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+            </button>
+          </div>
+        );
+      })}
       <button type="button" onClick={onAdd} className={`flex cursor-pointer items-center gap-[8px] text-left ${GHOST}`}>
         {mark ? <OptionMark type={mark} faded /> : <span aria-hidden="true">+</span>}
         Add Option
@@ -114,20 +138,77 @@ function OptionList({
   );
 }
 
+/** Inline word-limit editor; saves on blur or Enter */
+function WordLimitInput({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+
+  const commit = () => {
+    const n = parseInt(draft, 10);
+    const next = Number.isFinite(n) && n > 0 ? n : value;
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      aria-label="Word limit"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value.replace(/\D/g, "").slice(0, 4))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+      className="w-[40px] cursor-text border-0 border-b border-[#A5A5A5] bg-transparent text-right text-[#A5A5A5] outline-none transition-colors hover:border-[#262626] hover:text-[#262626] focus:border-[#262626] focus:text-[#262626]"
+    />
+  );
+}
+
+/** "Required" checkbox under each question */
+function RequiredToggle({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <label className="inline-flex cursor-pointer items-center gap-[8px] font-inter text-[15px] leading-[140%] text-[#A5A5A5]">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="peer sr-only"
+      />
+      <span
+        aria-hidden="true"
+        className={`flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#262626]/30 ${
+          checked ? "border-[#262626] bg-[#262626]" : "border-[#A5A5A5] bg-white"
+        }`}
+      >
+        {checked && <Check className="h-[12px] w-[12px] text-white" strokeWidth={2.5} />}
+      </span>
+      Required
+    </label>
+  );
+}
+
 export default function EditableField({
   field,
-  isProtected,
-  controls = "side",
+  canMoveLeft,
+  canMoveRight,
   onChange,
   onDelete,
   onDuplicate,
   onAdd,
+  onMoveLeft,
+  onMoveRight,
+  followUps,
+  onFollowUp,
 }: Props) {
-  const [commonTagsOpen, setCommonTagsOpen] = useState(false);
 
+  const [commonTagsOpen, setCommonTagsOpen] = useState(false);
   const type = normalizeType(field.type);
   const options = field.options ?? [];
   const question = isQuestionType(type);
+  const fixedWidth = question && type !== "long_text";
+  const followProps = onFollowUp ? { followUps, onFollowUp } : {};
 
   const setOptions = (next: string[]) => onChange({ options: next });
   const setOption = (i: number, value: string) => setOptions(options.map((o, j) => (j === i ? value : o)));
@@ -144,14 +225,13 @@ export default function EditableField({
   const actions = (
     <FieldActionsMenu
       currentType={type}
-      canChangeType={question && !isProtected}
-      canToggleRequired={question}
-      canDelete={!isProtected}
-      required={field.required}
+      canChangeType={question}
       onChangeType={changeType}
       onDuplicate={onDuplicate}
-      onToggleRequired={() => onChange({ required: !field.required })}
-      onDelete={onDelete}
+      canMoveLeft={canMoveLeft}
+      canMoveRight={canMoveRight}
+      onMoveLeft={onMoveLeft}
+      onMoveRight={onMoveRight}
     />
   );
 
@@ -171,16 +251,10 @@ export default function EditableField({
         return (
           <>
             <div className="h-[120px] w-full rounded-[8px] border border-[#A5A5A5]/50 bg-white" />
-            <label className="mt-[8px] flex items-center justify-end gap-[6px] font-inter text-[12px] text-[#A5A5A5]">
-              <input
-                type="number"
-                min={1}
-                value={field.wordLimit ?? ""}
-                placeholder={String(DEFAULT_WORD_LIMIT)}
-                onChange={(e) =>
-                  onChange({ wordLimit: e.target.value === "" ? undefined : Math.max(1, Number(e.target.value)) })
-                }
-                className="w-[40px] border-0 border-b border-[#A5A5A5] bg-transparent text-right text-[#A5A5A5] outline-none [appearance:textfield] focus:border-[#262626] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            <label className="mt-[8px] flex cursor-text items-center justify-end gap-[6px] font-inter text-[12px] text-[#A5A5A5]">
+              <WordLimitInput
+                value={field.wordLimit ?? DEFAULT_WORD_LIMIT}
+                onChange={(wordLimit) => onChange({ wordLimit })}
               />
               word limit
             </label>
@@ -197,7 +271,16 @@ export default function EditableField({
 
       case "radio":
       case "checkbox":
-        return <OptionList mark={type} options={options} onSet={setOption} onRemove={removeOption} onAdd={addOption} />;
+        return (
+          <OptionList
+            mark={type}
+            options={options}
+            onSet={setOption}
+            onRemove={removeOption}
+            onAdd={addOption}
+            {...(type === "radio" ? followProps : {})}
+          />
+        );
 
       case "dropdown":
         return (
@@ -237,8 +320,9 @@ export default function EditableField({
                 )}
               </div>
             ) : (
+              // dropdown, non-merch branch
               <div className="mt-[8px]">
-                <OptionList options={options} onSet={setOption} onRemove={removeOption} onAdd={addOption} />
+                <OptionList options={options} onSet={setOption} onRemove={removeOption} onAdd={addOption} {...followProps} />
               </div>
             )}
           </>
@@ -271,8 +355,8 @@ export default function EditableField({
               placeholder="As the wise once said…"
               aria-label="Body text"
               rows={1}
-              className={`min-h-[24px] min-w-0 flex-1 resize-none bg-transparent font-inter leading-[140%] outline-none placeholder:text-[#D3D3D3] [field-sizing:content] ${
-                heading ? "text-[20px] text-[#262626]" : "text-[15px] text-[#A5A5A5]"
+              className={`min-h-[24px] min-w-0 flex-1 resize-none bg-transparent font-inter leading-[140%] text-[#262626] outline-none placeholder:text-[#999999] [field-sizing:content] ${
+                heading ? "text-[20px]" : "text-[15px]"
               }`}
             />
             <div className={`flex shrink-0 items-center gap-[10px] font-inter text-[14px] ${REVEAL}`}>
@@ -312,45 +396,42 @@ export default function EditableField({
     }
   };
 
-  // Line + up with the label row (choices, text) or the input row (inputs)
-  const sideTop =
-    type === "divider"
-      ? "top-1/2 -translate-y-1/2"
-      : type === "radio" || type === "checkbox" || type === "plain_text"
-        ? "top-0 h-[24px]"
-        : "top-[32px] h-[40px]";
-
   return (
-    <div className="group/field relative">
+    <div className={`group/field relative ${fixedWidth ? "md:w-[450px] md:max-w-full" : ""}`}>
       {question && (
-        <div className="mb-[8px] flex items-center justify-between gap-[12px]">
-          {/* Asterisk follows the text, same as the published form */}
-          <span className="flex min-w-0 items-center">
-            <InlineInput
-              value={field.label}
-              onChange={(label) => onChange({ label })}
-              placeholder="Question"
-              label="Question"
-              className={LABEL}
-            />
-            {field.required && <span className={`ml-[5px] ${ASTERISK}`}>*</span>}
-          </span>
-          {/* Question options at the far right of the field */}
-          <span className={`shrink-0 ${REVEAL}`}>{actions}</span>
+        <div className="mb-[8px] flex min-w-0 items-center">
+          <InlineInput
+            value={field.label}
+            onChange={(label) => onChange({ label })}
+            placeholder="Question"
+            label="Question"
+            className={LABEL}
+          />
+          {field.required && <span className={`ml-[5px] ${ASTERISK}`}>*</span>}
         </div>
       )}
 
       {renderBody()}
 
-      {controls === "side" && (
-        // Padding (not margin) keeps hover alive while moving to the button
-        <div className={`absolute left-full flex items-center gap-[8px] pl-[12px] ${sideTop} ${REVEAL}`}>
-          <AddFieldMenu onSelect={onAdd} />
-          {type === "divider" && (
-            <IconButton label="Delete divider" onClick={onDelete}>
-              <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
-            </IconButton>
-          )}
+      {question && (
+        <div className={`mt-[12px] ${REVEAL}`}>
+          <RequiredToggle checked={Boolean(field.required)} onChange={(required) => onChange({ required })} />
+        </div>
+      )}
+
+      {/* ⋮ beside the label, + beside the input, delete beside "Required" */}
+      {question && (
+        <div className={`absolute left-full top-0 z-10 flex flex-col items-center gap-[16px] pl-[16px] ${REVEAL}`}>
+          {actions}
+          <AddFieldMenu onSelect={onAdd} label="Add question next to this one" />
+          <button
+            type="button"
+            aria-label="Delete question"
+            onClick={onDelete}
+            className="flex h-[24px] w-[24px] cursor-pointer items-center justify-center text-[#A5A5A5] transition-colors hover:text-[#FF4603] disabled:cursor-not-allowed disabled:text-[#D3D3D3] disabled:hover:text-[#D3D3D3]"
+          >
+            <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
+          </button>
         </div>
       )}
     </div>
