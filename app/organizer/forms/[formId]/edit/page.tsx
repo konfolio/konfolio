@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, GripVertical, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 
 import Navbar from "@/components/Navbar";
 import TagPicker from "@/components/TagPicker";
@@ -22,6 +22,7 @@ import {
   conditionKey,
   createDefaultFields,
   makeField,
+  normalizeType,
   restoreMissingParents,
   runsBy,
   uniqueKeyFactory,
@@ -62,6 +63,39 @@ function withBackfills(raw: any[]): Field[] {
     }),
   );
 }
+
+/* ---------- History (undo / redo) ---------- */
+const MAX_HISTORY = 100;
+/** Typing in the same box within this window counts as one undo step */
+const COALESCE_MS = 1000;
+const TEXT_KEYS = new Set(["label", "placeholder", "options"]);
+
+/** Text boxes keep their own native undo while focused */
+const isTextEntry = (el: EventTarget | null) => {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+  return (
+    el.tagName === "INPUT" &&
+    !["checkbox", "radio", "button", "submit", "file", "range", "color"].includes((el as HTMLInputElement).type)
+  );
+};
+
+/* ---------- Follow-ups ---------- */
+/** Types whose single answer can trigger follow-up questions */
+const CONDITIONAL_TYPES = new Set(["radio", "dropdown"]);
+
+const toFieldKey = (label: string) =>
+  label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "question";
+
+const conditionDomId = (fieldKey: string, value: string) => `cond-${fieldKey}-${encodeURIComponent(value)}`;
+
+/** Follow-ups that hang off `parent`, optionally only for some answers */
+const childrenOf = (list: Field[], parent: Field, values?: Set<string>) =>
+  parent.field_key
+    ? list.filter(
+        (f) => f.conditional?.fieldKey === parent.field_key && (!values || values.has(f.conditional.value)),
+      )
+    : [];
 
 /* ---------- Pieces ---------- */
 function PageNavigator({
@@ -124,40 +158,74 @@ function PageNavigator({
   );
 }
 
-function ConditionalSection({ value, children }: { value: string; children: ReactNode }) {
+function ConditionalSection({
+  id,
+  value,
+  canRemove,
+  onRemove,
+  onAdd,
+  children,
+}: {
+  id: string;
+  value: string;
+  canRemove: boolean;
+  onRemove: () => void;
+  onAdd: (choice: AddChoice) => void;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(true);
   return (
-    <section className="rounded-[15px] bg-white px-[25px] py-[20px]">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex cursor-pointer items-center gap-[12px] font-inter text-[15px] text-[#262626]"
-      >
-        <ChevronDown
-          aria-hidden="true"
-          className={`h-[18px] w-[18px] transition-transform ${open ? "rotate-180" : ""}`}
-          strokeWidth={1.5}
-        />
-        If “{value.toLowerCase()}”
-      </button>
-      {open && <div className="mt-[30px] flex flex-col gap-[50px]">{children}</div>}
+    <section id={id} className="scroll-mt-[120px] rounded-[15px] bg-white px-[25px] py-[20px]">
+      <div className="flex items-center justify-between gap-[12px]">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="flex cursor-pointer items-center gap-[12px] font-inter text-[15px] text-[#262626]"
+        >
+          <ChevronDown
+            aria-hidden="true"
+            className={`h-[18px] w-[18px] transition-transform ${open ? "rotate-180" : ""}`}
+            strokeWidth={1.5}
+          />
+          If “{value.toLowerCase()}”
+        </button>
+        {canRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="flex cursor-pointer items-center gap-[6px] font-inter text-[13px] text-[#A5A5A5] transition-colors hover:text-[#FF4603]"
+          >
+            <Trash2 aria-hidden="true" className="h-[15px] w-[15px]" strokeWidth={1.5} />
+            Remove condition
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="mt-[30px] flex flex-col gap-[50px]">
+          {children}
+          <div className="flex items-center gap-[8px] font-inter text-[15px] text-[#A5A5A5]">
+            <AddFieldMenu onSelect={onAdd} label={`Add question for “${value}”`} align="left" />
+            Add question
+          </div>
+        </div>
+      )}
     </section>
   );
 }
 
 function BlockRail({
+  noun,
   canMoveUp,
   canMoveDown,
-  canDelete,
   onMoveUp,
   onMoveDown,
   onDelete,
   onAdd,
 }: {
+  noun: "question" | "group";
   canMoveUp: boolean;
   canMoveDown: boolean;
-  canDelete: boolean;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onDelete: () => void;
@@ -166,16 +234,16 @@ function BlockRail({
   const icon = "h-[20px] w-[20px]";
   return (
     // Outer padding bridges the gap, so hover isn't lost on the way to the rail
-    <div className="absolute left-full top-0 h-full pl-[40px] opacity-0 transition-opacity focus-within:opacity-100 group-hover/block:opacity-100 has-[[aria-expanded=true]]:opacity-100">
-      <div className="flex h-full min-h-[130px] flex-col items-center justify-between border-l border-[#A5A5A5] pl-[20px]">
-        <IconButton label="Move group up" disabled={!canMoveUp} onClick={onMoveUp}>
+    <div className="absolute left-full top-0 h-full pl-[64px] opacity-0 transition-opacity focus-within:opacity-100 group-hover/block:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+      <div className="flex h-full flex-col items-center justify-between border-l border-[#A5A5A5] pl-[20px]">
+        <IconButton label={`Move ${noun} up`} disabled={!canMoveUp} onClick={onMoveUp}>
           <ChevronUp className={icon} strokeWidth={1.5} />
         </IconButton>
-        <AddFieldMenu onSelect={onAdd} label="Add question below group" />
-        <IconButton label="Delete group" disabled={!canDelete} onClick={onDelete}>
+        <AddFieldMenu onSelect={onAdd} label={`Add question below ${noun}`} />
+        <IconButton label={`Delete ${noun}`} onClick={onDelete}>
           <Trash2 className={icon} strokeWidth={1.5} />
         </IconButton>
-        <IconButton label="Move group down" disabled={!canMoveDown} onClick={onMoveDown}>
+        <IconButton label={`Move ${noun} down`} disabled={!canMoveDown} onClick={onMoveDown}>
           <ChevronDown className={icon} strokeWidth={1.5} />
         </IconButton>
       </div>
@@ -195,9 +263,13 @@ export default function EditOrganizerFormPage() {
   const params = useParams();
   const formId = params.formId as string;
 
-  const dragBlockId = useRef<string | null>(null);
   const saveQueue = useRef<Promise<Response | null>>(Promise.resolve(null));
   const previewInFlight = useRef(false);
+
+  const fieldsRef = useRef<Field[]>([]);
+  const history = useRef({ past: [] as Field[][], future: [] as Field[][], lastKey: null as string | null, lastAt: 0 });
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
   const enqueueSave = (updates: Record<string, unknown>) => {
     const request = saveQueue.current
@@ -264,6 +336,9 @@ export default function EditOrganizerFormPage() {
 
       const loaded =
         Array.isArray(form.fields) && form.fields.length > 0 ? withBackfills(form.fields) : createDefaultFields();
+      fieldsRef.current = loaded;
+      history.current = { past: [], future: [], lastKey: null, lastAt: 0 };
+      syncHistory();
       setFields(loaded);
       await enqueueSave({ fields: loaded });
     };
@@ -285,22 +360,132 @@ export default function EditOrganizerFormPage() {
     }
   };
 
-  /** Applies a change to the field list, renumbers sortOrder, and saves */
-  const commitFields = (update: (prev: Field[]) => Field[]) => {
-    setFields((prev) => {
-      const next = reindex(update(prev));
-      saveFields(next);
-      return next;
-    });
+  const syncHistory = () => {
+  setCanUndo(history.current.past.length > 0);
+  setCanRedo(history.current.future.length > 0);
   };
 
+  /** Sets fields, keeps the ref in step, and saves */
+  const applyFields = (list: Field[]) => {
+    fieldsRef.current = list;
+    setFields(list);
+    saveFields(list);
+    syncHistory();
+  };
+
+  /** Applies a change, records it for undo, renumbers sortOrder, and saves */
+  const commitFields = (update: (prev: Field[]) => Field[], coalesceKey?: string) => {
+    const prev = fieldsRef.current;
+    const updated = update(prev);
+    if (updated === prev) return; // no-op (e.g. a move at the edge)
+
+    const h = history.current;
+    const now = Date.now();
+    const merge = Boolean(coalesceKey) && coalesceKey === h.lastKey && now - h.lastAt < COALESCE_MS;
+    if (!merge) {
+      h.past.push(prev);
+      if (h.past.length > MAX_HISTORY) h.past.shift();
+    }
+    h.future = [];
+    h.lastKey = coalesceKey ?? null;
+    h.lastAt = now;
+
+    applyFields(reindex(updated));
+  };
+
+  const undo = () => {
+    const h = history.current;
+    const prev = h.past.pop();
+    if (!prev) return;
+    h.future.push(fieldsRef.current);
+    h.lastKey = null;
+    applyFields(prev);
+  };
+
+  const redo = () => {
+    const h = history.current;
+    const next = h.future.pop();
+    if (!next) return;
+    h.past.push(fieldsRef.current);
+    h.lastKey = null;
+    applyFields(next);
+  };
+
+  // Latest handlers for the global key listener
+  const shortcuts = useRef({ undo, redo, blocked: false });
+  shortcuts.current = { undo, redo, blocked: setLimitOpen || publishOpen };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      const isUndo = key === "z" && !e.shiftKey;
+      const isRedo = (key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey);
+      if (!isUndo && !isRedo) return;
+      if (shortcuts.current.blocked || isTextEntry(e.target)) return;
+      e.preventDefault();
+      if (isUndo) shortcuts.current.undo();
+      else shortcuts.current.redo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   /* ---------- Field operations ---------- */
-  const updateField = (id: string, updates: Partial<Field>) =>
-    commitFields((prev) => prev.map((f) => (f.id === id ? { ...f, ...updates } : f)));
+  const updateField = (id: string, updates: Partial<Field>) => {
+    const current = fieldsRef.current.find((f) => f.id === id);
+    if (!current) return;
+
+    // Follow-ups this change would leave behind, and options that were renamed
+    let orphanIds: string[] = [];
+    const renames = new Map<string, string>();
+    if (updates.type && !CONDITIONAL_TYPES.has(normalizeType(updates.type))) {
+      orphanIds = childrenOf(fieldsRef.current, current).map((f) => f.id);
+    } else if (updates.options) {
+      const before = current.options ?? [];
+      const after = updates.options;
+      if (after.length === before.length) {
+        before.forEach((o, i) => {
+          if (o !== after[i]) renames.set(o, after[i]);
+        });
+      } else if (after.length < before.length) {
+        const removed = new Set(before.filter((o) => !after.includes(o)));
+        orphanIds = childrenOf(fieldsRef.current, current, removed).map((f) => f.id);
+      }
+    }
+
+    if (orphanIds.length && !window.confirm("This also deletes the follow-up questions for that answer. Continue?")) {
+      return;
+    }
+
+    const keys = Object.keys(updates);
+    // Text edits to the same field merge into one undo step
+    const coalesceKey =
+      !orphanIds.length && keys.every((k) => TEXT_KEYS.has(k)) ? `update:${id}:${keys.sort().join(",")}` : undefined;
+
+    commitFields((prev) => {
+      const remove = orphanIds.length ? new Set(withDependents(prev, orphanIds)) : null;
+      return prev
+        .filter((f) => !remove?.has(f.id))
+        .map((f) => {
+          if (f.id === id) return { ...f, ...updates };
+          // Renamed option: its follow-ups follow the new text
+          if (
+            renames.size &&
+            current.field_key &&
+            f.conditional?.fieldKey === current.field_key &&
+            renames.has(f.conditional.value)
+          ) {
+            return { ...f, conditional: { ...f.conditional, value: renames.get(f.conditional.value)! } };
+          }
+          return f;
+        });
+    }, coalesceKey);
+  };
 
   /** Deletes fields plus anything that only shows because of them */
   const deleteFields = (ids: string[]) => {
-    const total = withDependents(fields, ids).length;
+    const total = withDependents(fieldsRef.current, ids).length;
     if (
       total > ids.length &&
       !window.confirm("This also deletes the questions that only show for this answer. Delete them?")
@@ -326,8 +511,11 @@ export default function EditOrganizerFormPage() {
       return [...prev.slice(0, i + 1), copy, ...prev.slice(i + 1)];
     });
 
-  /** Inserts after `afterId`, or at the end of the active page when null */
-  const insertFields = (afterId: string | null, choice: AddChoice) =>
+  /**
+   * Inserts after `afterId`, or at the end of the active page when null.
+   * `sameGroup`: new fields join the anchor's group (one is created if the anchor has none).
+   */
+  const insertFields = (afterId: string | null, choice: AddChoice, { sameGroup = false } = {}) =>
     commitFields((prev) => {
       const i = afterId ? prev.findIndex((f) => f.id === afterId) : -1;
       const anchor = i >= 0 ? prev[i] : undefined;
@@ -342,171 +530,216 @@ export default function EditOrganizerFormPage() {
         created = created.map((f) => ({ ...f, conditional: f.conditional ?? anchor.conditional }));
       }
 
+      // Join the anchor's group so the new question sits next to it
+      let base = prev;
+      if (sameGroup && anchor) {
+        const group = anchor.group || `group_${crypto.randomUUID().slice(0, 8)}`;
+        created = created.map((f) => ({ ...f, group }));
+        if (!anchor.group) base = prev.map((f) => (f.id === anchor.id ? { ...f, group } : f));
+      }
+
       const at = i >= 0 ? i + 1 : prev.reduce((last, f, idx) => ((f.page ?? 1) <= page ? idx + 1 : last), 0);
-      return [...prev.slice(0, at), ...created, ...prev.slice(at)];
+      return [...base.slice(0, at), ...created, ...base.slice(at)];
     });
 
-  const moveBlock = (firstId: string, dir: -1 | 1) =>
-    commitFields((prev) => {
-      const blocks = toBlocks(prev);
-      const from = blocks.findIndex((b) => b.items.some((f) => f.id === firstId));
-      const to = from + dir;
-      if (from === -1 || to < 0 || to >= blocks.length) return prev;
-      if ((blocks[to].items[0].page ?? 1) !== (blocks[from].items[0].page ?? 1)) return prev;
-      [blocks[from], blocks[to]] = [blocks[to], blocks[from]];
-      return blocks.flatMap((b) => b.items);
-    });
-
-  /** Drops the dragged block before the target block (and into its "If …" section) */
-  const dropBlock = (targetId: string) => {
-    const dragged = dragBlockId.current;
-    dragBlockId.current = null;
-    if (!dragged || dragged === targetId) return;
-
-    commitFields((prev) => {
-      const blocks = toBlocks(prev);
-      const from = blocks.findIndex((b) => b.items.some((f) => f.id === dragged));
-      if (from === -1) return prev;
-      const [moved] = blocks.splice(from, 1);
-      const to = blocks.findIndex((b) => b.items.some((f) => f.id === targetId));
-      if (to === -1) return prev;
-      const target = blocks[to].items[0];
-      blocks.splice(to, 0, {
-        ...moved,
-        items: moved.items.map((f) => ({ ...f, page: target.page, conditional: target.conditional ?? null })),
+    const moveBlock = (firstId: string, dir: -1 | 1) =>
+      commitFields((prev) => {
+        const blocks = toBlocks(prev);
+        const from = blocks.findIndex((b) => b.items.some((f) => f.id === firstId));
+        const to = from + dir;
+        if (from === -1 || to < 0 || to >= blocks.length) return prev;
+        if ((blocks[to].items[0].page ?? 1) !== (blocks[from].items[0].page ?? 1)) return prev;
+        [blocks[from], blocks[to]] = [blocks[to], blocks[from]];
+        return blocks.flatMap((b) => b.items);
       });
-      return blocks.flatMap((b) => b.items);
-    });
+
+    /** Swaps a field with its neighbour inside the same block (left = -1, right = 1) */
+    const moveField = (id: string, dir: -1 | 1) =>
+      commitFields((prev) => {
+        const blocks = toBlocks(prev);
+        const block = blocks.find((b) => b.items.some((f) => f.id === id));
+        if (!block) return prev;
+        const from = block.items.findIndex((f) => f.id === id);
+        const to = from + dir;
+        if (to < 0 || to >= block.items.length) return prev;
+        [block.items[from], block.items[to]] = [block.items[to], block.items[from]];
+        return blocks.flatMap((b) => b.items);
+      });
+
+    /** Follow-up count per option for a question */
+  const followUpCounts = (field: Field) => {
+    const counts: Record<string, number> = {};
+    if (!field.field_key) return counts;
+    for (const f of fields) {
+      if (f.conditional?.fieldKey === field.field_key) {
+        counts[f.conditional.value] = (counts[f.conditional.value] ?? 0) + 1;
+      }
+    }
+    return counts;
   };
 
-  /* ---------- Form actions ---------- */
-  const handlePreview = async () => {
-    if (!formData || uploadingImage || previewInFlight.current) return;
-    const previewTab = window.open("", "_blank");
-    if (!previewTab) {
-      alert("Please allow pop-ups to open the form preview.");
+  /** Adds a follow-up for one answer, or jumps to the existing card */
+  const addFollowUp = (parentId: string, option: string) => {
+    const list = fieldsRef.current;
+    const parent = list.find((f) => f.id === parentId);
+    if (!parent || !option.trim()) return;
+
+    if (parent.field_key && childrenOf(list, parent, new Set([option])).length > 0) {
+      document
+        .getElementById(conditionDomId(parent.field_key, option))
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    previewTab.opener = null;
-    previewInFlight.current = true;
-    setOpeningPreview(true);
-    try {
-      const res = await enqueueSave({
-        fields,
-        tags,
-        description,
-        event_date_start: eventDateStart || null,
-        event_address: eventAddress,
-        cover_image_url: coverImageUrl,
-      });
-      if (!res.ok) throw new Error("Could not save the latest form changes.");
-      previewTab.location.replace(`/organizer/forms/${formId}/preview`);
-    } catch (error) {
-      previewTab.close();
-      alert(error instanceof Error ? error.message : "Unable to open the form preview.");
-    } finally {
-      previewInFlight.current = false;
-      setOpeningPreview(false);
-    }
-  };
 
-  const handlePublish = async () => {
-    setPublishing(true);
-    try {
-      const res = await fetch(`/api/forms/${formId}/publish`, { method: "POST" });
-      const json = await res.json();
-      if (res.ok) {
-        setPublicUrl(json.publicUrl);
-        setPublishOpen(true);
-      } else {
-        console.error("Publish failed:", json.error);
+    commitFields((prev) => {
+      const i = prev.findIndex((f) => f.id === parentId);
+      if (i === -1) return prev;
+
+      // Conditions point at field_key, so make sure the question has one
+      let base = prev;
+      let key = prev[i].field_key;
+      if (!key) {
+        key = uniqueKeyFactory(prev)(toFieldKey(prev[i].label));
+        base = prev.map((f) => (f.id === parentId ? { ...f, field_key: key } : f));
       }
-    } finally {
-      setPublishing(false);
-    }
+
+      const child: Field = {
+        ...makeField("short_text", prev[i].page ?? 1),
+        label: "Follow-up question",
+        conditional: { fieldKey: key, value: option },
+      };
+
+      // After the question's block and any follow-ups it already has
+      const block = toBlocks(base).find((b) => b.items.some((f) => f.id === parentId))!;
+      let at = base.indexOf(block.items[block.items.length - 1]) + 1;
+      const family = new Set(withDependents(base, [parentId]));
+      while (at < base.length && family.has(base[at].id)) at++;
+
+      return [...base.slice(0, at), child, ...base.slice(at)];
+    });
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingImage(true);
-    try {
-      const { supabase } = await import("@/lib/supabase/browser");
-      const ext = file.name.split(".").pop();
-      const path = `form-covers/${formId}.${ext}`;
-      const { error: uploadErr } = await supabase.storage
-        .from("konfolio-images")
-        .upload(path, file, { upsert: true });
-      if (uploadErr) throw uploadErr;
-      const { data } = supabase.storage.from("konfolio-images").getPublicUrl(path);
-      setCoverImageUrl(data.publicUrl);
-      await saveFormMeta({ cover_image_url: data.publicUrl });
-    } catch (err) {
-      console.error("Image upload failed:", err);
-    } finally {
-      setUploadingImage(false);
-    }
+  /** Deletes a whole "If …" card */
+  const removeCondition = (ids: string[]) => {
+    const total = withDependents(fieldsRef.current, ids).length;
+    if (!window.confirm(`Remove this condition and its ${total} question${total === 1 ? "" : "s"}?`)) return;
+    commitFields((prev) => {
+      const remove = new Set(withDependents(prev, ids));
+      return prev.filter((f) => !remove.has(f.id));
+    });
   };
 
-  /* ---------- Rendering fields ---------- */
-  const pageFields = fields.filter((f) => (f.page ?? 1) === activePage);
-  const pageBlockIds = toBlocks(pageFields).map((b) => b.items[0].id);
+    /* ---------- Form actions ---------- */
+    const handlePreview = async () => {
+      if (!formData || uploadingImage || previewInFlight.current) return;
+      const previewTab = window.open("", "_blank");
+      if (!previewTab) {
+        alert("Please allow pop-ups to open the form preview.");
+        return;
+      }
+      previewTab.opener = null;
+      previewInFlight.current = true;
+      setOpeningPreview(true);
+      try {
+        const res = await enqueueSave({
+          fields,
+          tags,
+          description,
+          event_date_start: eventDateStart || null,
+          event_address: eventAddress,
+          cover_image_url: coverImageUrl,
+        });
+        if (!res.ok) throw new Error("Could not save the latest form changes.");
+        previewTab.location.replace(`/organizer/forms/${formId}/preview`);
+      } catch (error) {
+        previewTab.close();
+        alert(error instanceof Error ? error.message : "Unable to open the form preview.");
+      } finally {
+        previewInFlight.current = false;
+        setOpeningPreview(false);
+      }
+    };
 
-  const renderBlock = (block: Field[]) => {
+    const handlePublish = async () => {
+      setPublishing(true);
+      try {
+        const res = await fetch(`/api/forms/${formId}/publish`, { method: "POST" });
+        const json = await res.json();
+        if (res.ok) {
+          setPublicUrl(json.publicUrl);
+          setPublishOpen(true);
+        } else {
+          console.error("Publish failed:", json.error);
+        }
+      } finally {
+        setPublishing(false);
+      }
+    };
+
+    const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      setUploadingImage(true);
+      try {
+        const { supabase } = await import("@/lib/supabase/browser");
+        const ext = file.name.split(".").pop();
+        const path = `form-covers/${formId}.${ext}`;
+        const { error: uploadErr } = await supabase.storage
+          .from("konfolio-images")
+          .upload(path, file, { upsert: true });
+        if (uploadErr) throw uploadErr;
+        const { data } = supabase.storage.from("konfolio-images").getPublicUrl(path);
+        setCoverImageUrl(data.publicUrl);
+        await saveFormMeta({ cover_image_url: data.publicUrl });
+      } catch (err) {
+        console.error("Image upload failed:", err);
+      } finally {
+        setUploadingImage(false);
+      }
+    };
+
+    /* ---------- Rendering fields ---------- */
+    const pageFields = fields.filter((f) => (f.page ?? 1) === activePage);
+    const pageBlockIds = toBlocks(pageFields).map((b) => b.items[0].id);
+
+    const renderBlock = (block: Field[]) => {
     const first = block[0];
-    const grouped = Boolean(first.group);
     const index = pageBlockIds.indexOf(first.id);
-    const hasProtected = block.some((f) => PROTECTED_FIELD_KEYS.includes(f.field_key));
 
     return (
-      <div
-        key={first.id}
-        className="group/block relative"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={() => dropBlock(first.id)}
-      >
-        {!grouped && (
-          <button
-            type="button"
-            draggable
-            aria-label="Drag to reorder"
-            onDragStart={(e) => {
-              dragBlockId.current = first.id;
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", first.id);
-            }}
-            className="absolute right-full top-0 cursor-grab pr-[12px] text-[#C0BDB4] opacity-0 transition-opacity hover:text-[#262626] focus-visible:opacity-100 group-hover/block:opacity-100" >
-            <GripVertical className="h-4 w-4" strokeWidth={1.5} />
-          </button>
-        )}
-
+      // Every block gets the rail; short blocks sit centred against it
+      <div key={first.id} className="group/block relative flex min-h-[130px] flex-col justify-center">
         <div className="grid grid-cols-1 gap-x-[60px] gap-y-[20px] md:grid-cols-2">
-          {block.map((field) => (
+          {block.map((field, i) => (
             <div key={field.id} className={isFullWidth(field) ? "md:col-span-2" : undefined}>
               <EditableField
                 field={field}
-                isProtected={PROTECTED_FIELD_KEYS.includes(field.field_key)}
-                controls={grouped ? "label" : "side"}
+                canMoveLeft={i > 0}
+                canMoveRight={i < block.length - 1}
                 onChange={(updates) => updateField(field.id, updates)}
                 onDelete={() => deleteFields([field.id])}
                 onDuplicate={() => duplicateField(field.id)}
-                onAdd={(choice) => insertFields(field.id, choice)}
+                onAdd={(choice) => insertFields(field.id, choice, { sameGroup: true })}
+                onMoveLeft={() => moveField(field.id, -1)}
+                onMoveRight={() => moveField(field.id, 1)}
+                followUps={followUpCounts(field)}
+                onFollowUp={
+                  CONDITIONAL_TYPES.has(normalizeType(field.type)) ? (option) => addFollowUp(field.id, option) : undefined
+                }
               />
             </div>
           ))}
         </div>
 
-        {grouped && (
-          <BlockRail
-            canMoveUp={index > 0}
-            canMoveDown={index !== -1 && index < pageBlockIds.length - 1}
-            canDelete={!hasProtected}
-            onMoveUp={() => moveBlock(first.id, -1)}
-            onMoveDown={() => moveBlock(first.id, 1)}
-            onDelete={() => deleteFields(block.map((f) => f.id))}
-            onAdd={(choice) => insertFields(block[block.length - 1].id, choice)}
-          />
-        )}
+        <BlockRail
+          noun={block.length > 1 ? "group" : "question"}
+          canMoveUp={index > 0}
+          canMoveDown={index !== -1 && index < pageBlockIds.length - 1}
+          onMoveUp={() => moveBlock(first.id, -1)}
+          onMoveDown={() => moveBlock(first.id, 1)}
+          onDelete={() => deleteFields(block.map((f) => f.id))}
+          onAdd={(choice) => insertFields(block[block.length - 1].id, choice)}
+        />
       </div>
     );
   };
@@ -558,6 +791,29 @@ export default function EditOrganizerFormPage() {
           </div>
 
           <div className="flex items-center gap-[10px]">
+          <div className="mr-[6px] flex items-center gap-[4px]">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={!canUndo}
+              aria-label="Undo"
+              title="Undo (⌘Z)"
+              className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full text-[#262626] transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-[#D3D3D3] disabled:hover:bg-transparent"
+            >
+              <Undo2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={!canRedo}
+              aria-label="Redo"
+              title="Redo (⇧⌘Z)"
+              className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full text-[#262626] transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-[#D3D3D3] disabled:hover:bg-transparent"
+            >
+              <Redo2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
+            </button>
+          </div>
+
             <button
               type="button"
               onClick={() => setSetLimitOpen(true)}
@@ -599,7 +855,7 @@ export default function EditOrganizerFormPage() {
 
       {/* Content */}
       <div className="px-5 pb-[40px]">
-        <div className="mx-auto flex w-full max-w-[960px] flex-col gap-[24px]">
+        <div className="mx-auto flex w-full max-w-[960px] flex-col gap-[30px]">
           {/* Cover */}
           <div className="relative h-[200px] w-full overflow-hidden rounded-[15px] bg-white">
             {coverImageUrl ? (
@@ -642,64 +898,67 @@ export default function EditOrganizerFormPage() {
 
           {/* Form details (page 1 only) */}
           {activePage === 1 && (
-            <div className="mb-[40px] flex flex-col gap-[12px]">
-              <h1 className="m-0 font-inter text-[28px] font-medium text-[#262626]">
-                {formData?.title ?? "Untitled Form"}
-              </h1>
+            <div className="mb-[40px] flex flex-col gap-[25px]">
+              {/* Name, date, location */}
+              <div className="flex flex-col gap-[10px]">
+                <h1 className="m-0 font-inter text-[28px] font-medium text-[#262626]">
+                  {formData?.title ?? "Untitled Form"}
+                </h1>
 
-              <div className="flex items-center gap-[8px] text-[14px] text-[#262626]">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="#A5A5A5" strokeWidth="1.2" />
-                  <path d="M5 2v2M11 2v2M2 7h12" stroke="#A5A5A5" strokeWidth="1.2" strokeLinecap="round" />
-                </svg>
-                {editingEventDate ? (
-                  <input
-                    type="date"
-                    autoFocus
-                    value={eventDateStart}
-                    onChange={(e) => setEventDateStart(e.target.value)}
-                    onBlur={() => {
-                      setEditingEventDate(false);
-                      saveFormMeta({ event_date_start: eventDateStart });
-                      setFormData((prev: any) => (prev ? { ...prev, event_date_start: eventDateStart } : prev));
-                    }}
-                    className="rounded-[8px] border border-[#E9E9E9] bg-white px-[8px] py-[2px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
-                  />
-                ) : (
-                  <button type="button" onClick={() => setEditingEventDate(true)} className="text-left hover:text-[#A5A5A5]">
-                    {formData?.event_date_start ? formatEventDate(formData.event_date_start) : "Event Date"}
-                  </button>
-                )}
-              </div>
+                <div className="flex items-center gap-[8px] text-[14px] text-[#262626]">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="#A5A5A5" strokeWidth="1.2" />
+                    <path d="M5 2v2M11 2v2M2 7h12" stroke="#A5A5A5" strokeWidth="1.2" strokeLinecap="round" />
+                  </svg>
+                  {editingEventDate ? (
+                    <input
+                      type="date"
+                      autoFocus
+                      value={eventDateStart}
+                      onChange={(e) => setEventDateStart(e.target.value)}
+                      onBlur={() => {
+                        setEditingEventDate(false);
+                        saveFormMeta({ event_date_start: eventDateStart });
+                        setFormData((prev: any) => (prev ? { ...prev, event_date_start: eventDateStart } : prev));
+                      }}
+                      className="rounded-[8px] border border-[#E9E9E9] bg-white px-[8px] py-[2px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
+                    />
+                  ) : (
+                    <button type="button" onClick={() => setEditingEventDate(true)} className="text-left hover:text-[#A5A5A5]">
+                      {formData?.event_date_start ? formatEventDate(formData.event_date_start) : "Event Date"}
+                    </button>
+                  )}
+                </div>
 
-              <div className="flex items-center gap-[8px] text-[14px] text-[#262626]">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path
-                    d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
-                    stroke="#A5A5A5"
-                    strokeWidth="1.2"
-                  />
-                  <circle cx="8" cy="6.5" r="1.5" stroke="#A5A5A5" strokeWidth="1.2" />
-                </svg>
-                {editingEventAddress ? (
-                  <input
-                    type="text"
-                    autoFocus
-                    value={eventAddress}
-                    onChange={(e) => setEventAddress(e.target.value)}
-                    onBlur={() => {
-                      setEditingEventAddress(false);
-                      saveFormMeta({ event_address: eventAddress });
-                      setFormData((prev: any) => (prev ? { ...prev, event_address: eventAddress } : prev));
-                    }}
-                    placeholder="Event Address"
-                    className="rounded-[8px] border border-[#E9E9E9] bg-white px-[8px] py-[2px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
-                  />
-                ) : (
-                  <button type="button" onClick={() => setEditingEventAddress(true)} className="text-left hover:text-[#A5A5A5]">
-                    {formData?.event_address || "Event Address"}
-                  </button>
-                )}
+                <div className="flex items-center gap-[8px] text-[14px] text-[#262626]">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path
+                      d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
+                      stroke="#A5A5A5"
+                      strokeWidth="1.2"
+                    />
+                    <circle cx="8" cy="6.5" r="1.5" stroke="#A5A5A5" strokeWidth="1.2" />
+                  </svg>
+                  {editingEventAddress ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={eventAddress}
+                      onChange={(e) => setEventAddress(e.target.value)}
+                      onBlur={() => {
+                        setEditingEventAddress(false);
+                        saveFormMeta({ event_address: eventAddress });
+                        setFormData((prev: any) => (prev ? { ...prev, event_address: eventAddress } : prev));
+                      }}
+                      placeholder="Event Address"
+                      className="rounded-[8px] border border-[#E9E9E9] bg-white px-[8px] py-[2px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
+                    />
+                  ) : (
+                    <button type="button" onClick={() => setEditingEventAddress(true)} className="text-left hover:text-[#A5A5A5]">
+                      {formData?.event_address || "Event Address"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Picker first; newest tags appear right after it */}
@@ -766,16 +1025,25 @@ export default function EditOrganizerFormPage() {
           )}
 
           {/* Fields */}
-          <div className="flex flex-col gap-[50px] md:gap-[80px]">
-            {runsBy(pageFields, conditionKey).map((run) =>
-              run.key === "always" ? (
-                <Fragment key={`always-${run.items[0].id}`}>{renderBlocks(run.items)}</Fragment>
-              ) : (
-                <ConditionalSection key={`${run.key}-${run.items[0].id}`} value={run.items[0].conditional?.value ?? ""}>
+          <div className="flex flex-col gap-[50px] md:gap-[150px]">
+            {runsBy(pageFields, conditionKey).map((run) => {
+              if (run.key === "always") {
+                return <Fragment key={`always-${run.items[0].id}`}>{renderBlocks(run.items)}</Fragment>;
+              }
+              const cond = run.items[0].conditional!;
+              return (
+                <ConditionalSection
+                  key={`${run.key}-${run.items[0].id}`}
+                  id={conditionDomId(cond.fieldKey, cond.value)}
+                  value={cond.value}
+                  canRemove={!run.items.some((f) => PROTECTED_FIELD_KEYS.includes(f.field_key))}
+                  onRemove={() => removeCondition(run.items.map((f) => f.id))}
+                  onAdd={(choice) => insertFields(run.items[run.items.length - 1].id, choice)}
+                >
                   {renderBlocks(run.items)}
                 </ConditionalSection>
-              ),
-            )}
+              );
+            })}
 
             <div className="flex items-center gap-[8px] font-inter text-[15px] text-[#A5A5A5]">
               <AddFieldMenu onSelect={(choice) => insertFields(null, choice)} label="Add question" align="left" />

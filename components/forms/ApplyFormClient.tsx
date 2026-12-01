@@ -454,7 +454,7 @@ export default function ApplyFormClient({
         <Navbar />
 
         <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-          <div className="w-full max-w-[960px] flex flex-col gap-[24px]">
+          <div className="w-full max-w-[960px] flex flex-col gap-[35px]">
             <FormHeader form={form} />
 
             <div className="bg-white rounded-[20px] border-[0.5px] border-[#E9E9E9] px-[32px] py-[40px] flex flex-col items-center gap-[12px]">
@@ -667,7 +667,7 @@ export default function ApplyFormClient({
       <Navbar />
 
       <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-        <div className="w-full max-w-[960px] flex flex-col gap-[32px]">
+        <div className="w-full max-w-[960px] flex flex-col gap-[100px]">
           {isPreview && (
             <div role="status" className="rounded-[12px] border border-[#E9E9E9] bg-white px-[20px] py-[14px] text-[14px] text-[#262626]">
               Preview only — responses entered here will not be submitted.
@@ -734,7 +734,7 @@ export default function ApplyFormClient({
           )}
 
           {currentFields.length > 0 ? (
-            <div className="flex flex-col gap-[50px] md:gap-[80px]">
+            <div className="flex flex-col gap-[50px] md:gap-[150px]">
               {runsBy(currentFields as Field[], conditionKey).map((run, i) =>
                 run.key === "always" ? (
                   <Fragment key={`always-${i}`}>{renderGroups(run.items)}</Fragment>
@@ -869,115 +869,69 @@ function formatEventDateRange(
 }
 
 function FormHeader({ form }: { form: Form }) {
-  const isRecurring = Boolean(
-    form.is_recurring ?? form.isRecurring,
-  );
-
-  const recurrenceText =
-    form.recurrence_text ??
-    form.recurrenceText ??
-    "";
-
-  const shouldShowDateInfo =
-    (isRecurring && recurrenceText.trim()) ||
-    form.event_date_start;
+  const isRecurring = Boolean(form.is_recurring ?? form.isRecurring);
+  const recurrenceText = form.recurrence_text ?? form.recurrenceText ?? "";
+  const shouldShowDateInfo = (isRecurring && recurrenceText.trim()) || form.event_date_start;
 
   return (
-    <div className="flex flex-col gap-[12px]">
+    <div className="flex flex-col gap-[25px]">
       {form.cover_image_url && (
-        <div className="w-full h-[200px] rounded-[12px] overflow-hidden mb-[8px]">
+        <div className="mb-[8px] h-[200px] w-full overflow-hidden rounded-[12px]">
           <Image
             src={form.cover_image_url}
             alt="Cover"
             width={960}
             height={200}
-            className="w-full h-full object-cover"
+            className="h-full w-full object-cover"
           />
         </div>
       )}
 
-      <h1 className="text-[28px] font-medium text-[#262626]">
-        {form.title}
-      </h1>
+      {/* Name, date, location */}
+      <div className="flex flex-col gap-[10px]">
+        <h1 className="m-0 text-[28px] font-medium text-[#262626]">{form.title}</h1>
 
-      {shouldShowDateInfo && (
-        <div className="flex items-center gap-[8px] text-[14px] text-[#A5A5A5]">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-          >
-            <rect
-              x="2"
-              y="3"
-              width="12"
-              height="11"
-              rx="1.5"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-
-            <path
-              d="M5 2v2M11 2v2M2 7h12"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-          </svg>
-
-          <span>
-            {isRecurring
-              ? recurrenceText
-              : form.event_date_start &&
-              formatEventDateRange(
-                form.event_date_start,
-                form.event_date_end,
-              )}
-          </span>
-        </div>
-      )}
-
-      {form.event_address && (
-        <div className="flex items-center gap-[8px] text-[14px] text-[#A5A5A5]">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-          >
-            <path
-              d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-
-            <circle
-              cx="8"
-              cy="6.5"
-              r="1.5"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-          </svg>
-
-          <span>{form.event_address}</span>
-        </div>
-      )}
-
-      {Array.isArray(form.tags) &&
-        form.tags.length > 0 && (
-          <div className="flex flex-wrap gap-[10px]">
-            {form.tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex h-[30px] items-center rounded-full bg-white px-[15px] font-inter text-[15px] text-[#262626]"
-              >
-                {tag}
-              </span>
-            ))}
+        {shouldShowDateInfo && (
+          <div className="flex items-center gap-[8px] text-[14px] text-[#A5A5A5]">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+              <path d="M5 2v2M11 2v2M2 7h12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
+            <span>
+              {isRecurring
+                ? recurrenceText
+                : form.event_date_start && formatEventDateRange(form.event_date_start, form.event_date_end)}
+            </span>
           </div>
         )}
+
+        {form.event_address && (
+          <div className="flex items-center gap-[8px] text-[14px] text-[#A5A5A5]">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
+                stroke="currentColor"
+                strokeWidth="1.2"
+              />
+              <circle cx="8" cy="6.5" r="1.5" stroke="currentColor" strokeWidth="1.2" />
+            </svg>
+            <span>{form.event_address}</span>
+          </div>
+        )}
+      </div>
+
+      {Array.isArray(form.tags) && form.tags.length > 0 && (
+        <div className="flex flex-wrap gap-[10px]">
+          {form.tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex h-[30px] items-center rounded-full bg-white px-[15px] font-inter text-[15px] text-[#262626]"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
 
       {form.description && (
         <p className="mt-[4px] whitespace-pre-line font-inter text-[15px] leading-[140%] text-[#262626]">

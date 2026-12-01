@@ -3,19 +3,20 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlignJustify,
-  AlignLeft,
+  ArrowLeft,
+  ArrowRight,
   Calendar,
   CheckCheck,
   ChevronDown,
+  CircleChevronDown,
   CircleDot,
   Copy,
   Image as ImageIcon,
+  LetterText,
   Minus,
   MoreVertical,
   Plus,
-  Trash2,
   Type,
-  Unlock,
   Upload,
   type LucideIcon,
 } from "lucide-react";
@@ -25,9 +26,9 @@ export type AddChoice = { kind: "type"; type: string } | { kind: "preset"; id: C
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   short_text: Type,
-  long_text: AlignLeft,
+  long_text: LetterText,
   date: Calendar,
-  dropdown: ChevronDown,
+  dropdown: CircleChevronDown,
   radio: CircleDot,
   checkbox: CheckCheck,
   plain_text: AlignJustify,
@@ -37,15 +38,25 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
 };
 
 /* ---------- Building blocks ---------- */
+type Align = "left" | "right" | "side";
+
+const POPOVER_POSITION: Record<Align, string> = {
+  left: "left-0 top-full mt-[6px]",
+  right: "right-0 top-full mt-[6px]",
+  side: "left-full top-0 ml-[12px]",
+};
+
 function MenuPopover({
   label,
   icon,
   align = "right",
+  triggerClassName = "text-[#A5A5A5] hover:text-[#262626]",
   children,
 }: {
   label: string;
   icon: ReactNode;
-  align?: "left" | "right";
+  align?: Align;
+  triggerClassName?: string;
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -75,16 +86,14 @@ function MenuPopover({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-[24px] w-[24px] cursor-pointer items-center justify-center text-[#A5A5A5] transition-colors hover:text-[#262626]"
+        className={`flex h-[24px] w-[24px] cursor-pointer items-center justify-center transition-colors ${triggerClassName}`}
       >
         {icon}
       </button>
       {open && (
         <div
           role="menu"
-          className={`absolute top-full z-40 mt-[6px] max-h-[70vh] w-[240px] overflow-y-auto rounded-[15px] bg-white py-[10px] shadow-[2px_4px_25px_rgba(0,0,0,0.12)] ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
+          className={`absolute z-40 max-h-[70vh] w-[240px] overflow-y-auto rounded-[15px] bg-white py-[10px] shadow-[2px_4px_25px_rgba(0,0,0,0.12)] ${POPOVER_POSITION[align]}`}
         >
           {children(() => setOpen(false))}
         </div>
@@ -97,14 +106,12 @@ function MenuItem({
   icon: Icon,
   label,
   onClick,
-  danger = false,
   disabled = false,
   indent = false,
 }: {
   icon: LucideIcon;
   label: string;
   onClick: () => void;
-  danger?: boolean;
   disabled?: boolean;
   indent?: boolean;
 }) {
@@ -114,11 +121,11 @@ function MenuItem({
       role="menuitem"
       disabled={disabled}
       onClick={onClick}
-      className={`flex w-full cursor-pointer items-center gap-[12px] py-[6px] pr-[15px] text-left font-inter text-[15px] leading-[140%] transition-colors hover:bg-black/[0.03] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${
+      className={`flex w-full cursor-pointer items-center gap-[12px] py-[6px] pr-[15px] text-left font-inter text-[15px] leading-[140%] text-[#262626] transition-colors hover:bg-black/[0.03] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${
         indent ? "pl-[40px]" : "pl-[15px]"
-      } ${danger ? "text-[#FF4603]" : "text-[#262626]"}`}
+      }`}
     >
-      <Icon aria-hidden="true" className={`h-[15px] w-[15px] shrink-0 ${danger ? "" : "text-[#A5A5A5]"}`} strokeWidth={1.5} />
+      <Icon aria-hidden="true" className="h-[15px] w-[15px] shrink-0 text-[#A5A5A5]" strokeWidth={1.5} />
       {label}
     </button>
   );
@@ -177,12 +184,17 @@ export function AddFieldMenu({
 }: {
   onSelect: (choice: AddChoice) => void;
   label?: string;
-  align?: "left" | "right";
+  align?: Align;
 }) {
   const [commonOpen, setCommonOpen] = useState(false);
 
   return (
-    <MenuPopover label={label} align={align} icon={<Plus className="h-[18px] w-[18px]" strokeWidth={1.5} />}>
+    <MenuPopover
+      label={label}
+      align={align}
+      triggerClassName="text-[#262626] transition-opacity hover:opacity-70"
+      icon={<Plus className="h-[18px] w-[18px]" strokeWidth={1.5} />}
+    >
       {(close) => (
         <>
           {ADD_SECTIONS.map((section, i) => (
@@ -234,7 +246,7 @@ export function AddFieldMenu({
   );
 }
 
-/* ---------- Field actions (⋮) ---------- */
+/* ---------- Field actions (⋮): type changes + duplicate ---------- */
 const TYPE_ACTIONS: [string, string][] = [
   ["short_text", "Make Short Response"],
   ["long_text", "Make Long Response"],
@@ -247,26 +259,30 @@ const TYPE_ACTIONS: [string, string][] = [
 export function FieldActionsMenu({
   currentType,
   canChangeType,
-  canToggleRequired,
-  canDelete,
-  required,
   onChangeType,
   onDuplicate,
-  onToggleRequired,
-  onDelete,
+  canMoveLeft = false,
+  canMoveRight = false,
+  onMoveLeft,
+  onMoveRight,
+  align = "side",
 }: {
   currentType: string;
   canChangeType: boolean;
-  canToggleRequired: boolean;
-  canDelete: boolean;
-  required: boolean;
   onChangeType: (type: string) => void;
   onDuplicate: () => void;
-  onToggleRequired: () => void;
-  onDelete: () => void;
+  canMoveLeft?: boolean;
+  canMoveRight?: boolean;
+  onMoveLeft?: () => void;
+  onMoveRight?: () => void;
+  align?: Align;
 }) {
   return (
-    <MenuPopover label="Question options" icon={<MoreVertical className="h-[18px] w-[18px]" strokeWidth={1.5} />}>
+    <MenuPopover
+      label="Question options"
+      align={align}
+      icon={<MoreVertical className="h-[18px] w-[18px]" strokeWidth={1.5} />}
+    >
       {(close) => {
         const run = (fn: () => void) => () => {
           fn();
@@ -289,10 +305,12 @@ export function FieldActionsMenu({
               </>
             )}
             <MenuItem icon={Copy} label="Duplicate" onClick={run(onDuplicate)} />
-            {canToggleRequired && (
-              <MenuItem icon={Unlock} label={required ? "Make Optional" : "Make Required"} onClick={run(onToggleRequired)} />
+            {onMoveLeft && (
+              <MenuItem icon={ArrowLeft} label="Move Left" disabled={!canMoveLeft} onClick={run(onMoveLeft)} />
             )}
-            <MenuItem icon={Trash2} label="Delete" danger disabled={!canDelete} onClick={run(onDelete)} />
+            {onMoveRight && (
+              <MenuItem icon={ArrowRight} label="Move Right" disabled={!canMoveRight} onClick={run(onMoveRight)} />
+            )}
           </>
         );
       }}
