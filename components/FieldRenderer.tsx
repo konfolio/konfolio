@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import MerchTagsField from "@/components/fields/MerchTagsField";
 import KonfolioLinkPreview from "@/components/forms/KonfolioLinkPreview";
+import { RichText } from "@/components/forms/RichText";
 
 export type Field = {
   id: string;
@@ -26,6 +27,11 @@ export type Field = {
 
 export const DEFAULT_WORD_LIMIT = 300;
 
+/** Organizer-supplied image or file shown on the form. URL lives in `placeholder`, file name in `label`. */
+export const MEDIA_TYPE = "media" as const;
+
+export const isImageUrl = (url: string) => /\.(png|jpe?g|gif|webp|avif|svg|bmp)(\?.*)?$/i.test(url);
+
 const FULL_WIDTH_TYPES = new Set([
   "long_text",
   "textarea",
@@ -38,6 +44,7 @@ const FULL_WIDTH_TYPES = new Set([
   "image",
   "file",
   "divider",
+  "media",
 ]);
 
 export function isMerchandiseField(field: Field) {
@@ -85,7 +92,7 @@ const FOCUS_RING =
 function LabelText({ field }: { field: Field }) {
   return (
     <>
-      {field.label}
+      <RichText html={field.label} />
       {field.required && <span className="ml-[5px] text-[#DC2626]">*</span>}
     </>
   );
@@ -228,19 +235,50 @@ export default function FieldRenderer({
     </label>
   );
 
+  if (field.type === MEDIA_TYPE) {
+    const url = field.placeholder;
+    if (!url) return null;
+    if (isImageUrl(url)) {
+      // eslint-disable-next-line @next/next/no-img-element -- keeps the image's own aspect ratio
+      return <img src={url} alt="" className="block h-auto w-full rounded-[15px]" />;
+    }
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center gap-[12px] rounded-[15px] border border-[#E5E5E5] bg-white px-[20px] py-[16px] transition-colors hover:border-[#A5A5A5]"
+      >
+        <FileIcon />
+        <span className="min-w-0 flex-1 truncate font-inter text-[15px] text-[#262626]">
+          {field.label || "Attached file"}
+        </span>
+        <span className="shrink-0 font-inter text-[13px] text-[#A5A5A5] underline">Open</span>
+      </a>
+    );
+  }
+
   // Body text: content lives in placeholder (set in the editor)
   if (field.type === "plain_text") {
     const text = field.placeholder || (field.label !== "Body Text" ? field.label : "");
     if (!text) return null;
     return field.textStyle === "heading" ? (
-      <h3 className="m-0 whitespace-pre-line font-inter text-[20px] font-normal leading-[140%] text-[#262626]">{text}</h3>
+      <RichText
+        as="h3"
+        html={text}
+        className="m-0 whitespace-pre-line font-inter text-[20px] font-normal leading-[140%] text-[#262626]"
+      />
     ) : (
-      <p className="m-0 whitespace-pre-line font-inter text-[15px] leading-[140%] text-[#262626]">{text}</p>
+      <RichText
+        as="p"
+        html={text}
+        className="m-0 whitespace-pre-line font-inter text-[15px] leading-[140%] text-[#262626]"
+      />
     );
   }
 
   if (field.type === "divider") {
-    return <hr className="m-0 w-full border-0 border-t border-[#D3D3D3]" />;
+    return <hr className="m-0 w-full border-0 border-t border-[#999999]" />;
   }
 
   if (field.type === "short_text" || field.type === "text") {

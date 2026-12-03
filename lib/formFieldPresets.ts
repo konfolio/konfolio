@@ -21,7 +21,7 @@ export type Field = {
 };
 
 export const OPTION_TYPES = new Set(["radio", "checkbox", "dropdown"]);
-const NON_QUESTION_TYPES = new Set(["plain_text", "divider"]);
+const NON_QUESTION_TYPES = new Set(["plain_text", "divider", "media"]);
 const DEFAULT_LABELS: Record<string, string> = { plain_text: "Body Text", divider: "Divider" };
 
 export const isQuestionType = (type: string) => !NON_QUESTION_TYPES.has(type);
@@ -186,6 +186,22 @@ export function buildCommonQuestion(id: CommonQuestionId, { page, uniqueKey }: P
       ];
   }
 }
+
+/** Field keys each preset creates; a preset counts as deleted when none are left in the form */
+const PRESET_KEYS: Record<CommonQuestionId, string[]> = {
+  table_sharing: ["sharing_table"],
+  sales_permit: ["sales_permit"],
+  vending_experience: ["vend_experience_1", "vend_experience_2", "vend_experience_3", "vend_experience_4"],
+  table_option: ["first_choice", "second_choice"],
+  notice_cutoff: ["latest_opening_date"],
+  terms: ["terms_agreement"],
+};
+
+/** Premade questions that were deleted from the form */
+export const missingCommonQuestions = (fields: Pick<Field, "field_key">[]) => {
+  const keys = new Set(fields.map((f) => f.field_key));
+  return COMMON_QUESTIONS.filter((q) => !PRESET_KEYS[q.id].some((k) => keys.has(k)));
+};
 
 /* ---------- Defaults for a new form ---------- */
 export function createDefaultFields(): Field[] {

@@ -1,16 +1,17 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import Image from "next/image";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
+import { stripHtml } from "@/components/forms/RichText";
 
 import Navbar from "@/components/Navbar";
 import TagPicker from "@/components/TagPicker";
 import EditableField from "@/components/EditableField";
-import { isFullWidth } from "@/components/FieldRenderer";
-import { AddFieldMenu, IconButton, type AddChoice } from "@/components/forms/FieldMenus";
+import { isFullWidth, MEDIA_TYPE } from "@/components/FieldRenderer";
+import { AddFieldMenu, CommonQuestionsProvider, IconButton, type AddChoice } from "@/components/forms/FieldMenus";
+import Image from "next/image";
 import PublishFormModal from "@/components/modals/PublishFormModal";
 import SetLimitModal from "@/components/modals/SetLimitModal";
 import { MERCH_COMMON_DEFAULTS } from "@/lib/merchCategories";
@@ -22,6 +23,7 @@ import {
   conditionKey,
   createDefaultFields,
   makeField,
+  missingCommonQuestions,
   normalizeType,
   restoreMissingParents,
   runsBy,
@@ -163,14 +165,12 @@ function ConditionalSection({
   value,
   canRemove,
   onRemove,
-  onAdd,
   children,
 }: {
   id: string;
   value: string;
   canRemove: boolean;
   onRemove: () => void;
-  onAdd: (choice: AddChoice) => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
@@ -188,7 +188,7 @@ function ConditionalSection({
             className={`h-[18px] w-[18px] transition-transform ${open ? "rotate-180" : ""}`}
             strokeWidth={1.5}
           />
-          If “{value.toLowerCase()}”
+          If “{value}”
         </button>
         {canRemove && (
           <button
@@ -201,16 +201,21 @@ function ConditionalSection({
           </button>
         )}
       </div>
-      {open && (
-        <div className="mt-[30px] flex flex-col gap-[50px]">
-          {children}
-          <div className="flex items-center gap-[8px] font-inter text-[15px] text-[#A5A5A5]">
-            <AddFieldMenu onSelect={onAdd} label={`Add question for “${value}”`} align="left" />
-            Add question
-          </div>
-        </div>
-      )}
+      {open && <div className="mt-[30px] flex flex-col">{children}</div>}
     </section>
+  );
+}
+
+/** Space between blocks; on hover shows "– – – + – – –" that opens the add menu */
+function InsertGap({ className, onAdd }: { className: string; onAdd: (choice: AddChoice) => void }) {
+  return (
+    <div className={`group/gap relative flex items-center ${className}`}>
+      <div className="flex w-full items-center gap-[12px] opacity-0 transition-opacity focus-within:opacity-100 group-hover/gap:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+        <span aria-hidden="true" className="flex-1 border-t border-dashed border-[#d3d3d3]" />
+        <AddFieldMenu onSelect={onAdd} label="Add section here" align="center" />
+        <span aria-hidden="true" className="flex-1 border-t border-dashed border-[#d3d3d3]" />
+      </div>
+    </div>
   );
 }
 
@@ -239,7 +244,7 @@ function BlockRail({
         <IconButton label={`Move ${noun} up`} disabled={!canMoveUp} onClick={onMoveUp}>
           <ChevronUp className={icon} strokeWidth={1.5} />
         </IconButton>
-        <AddFieldMenu onSelect={onAdd} label={`Add question below ${noun}`} />
+        <AddFieldMenu onSelect={onAdd} label={`Add to this ${noun}`} exclude={["divider"]} />
         <IconButton label={`Delete ${noun}`} onClick={onDelete}>
           <Trash2 className={icon} strokeWidth={1.5} />
         </IconButton>
@@ -309,6 +314,19 @@ export default function EditOrganizerFormPage() {
 
   // Empty pages only live in this session; pages with fields come from the data
   const pageCount = Math.max(minPages, ...fields.map((f) => f.page ?? 1));
+
+  /** Premade questions that were deleted from the form */
+  const missingPresets = useMemo(() => missingCommonQuestions(fields), [fields]);
+
+  /** Uploads an organizer image/file and returns its public URL */
+  const uploadMedia = async (file: File) => {
+    const { supabase } = await import("@/lib/supabase/browser");
+    const ext = (file.name.split(".").pop() ?? "").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+    const path = `form-media/${formId}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await supabase.storage.from("konfolio-images").upload(path, file, { upsert: false });
+    if (error) throw error;
+    return supabase.storage.from("konfolio-images").getPublicUrl(path).data.publicUrl;
+  };
 
   useEffect(() => {
     if (!formId) return;
@@ -515,18 +533,33 @@ export default function EditOrganizerFormPage() {
    * Inserts after `afterId`, or at the end of the active page when null.
    * `sameGroup`: new fields join the anchor's group (one is created if the anchor has none).
    */
-  const insertFields = (afterId: string | null, choice: AddChoice, { sameGroup = false } = {}) =>
+  const insertFields = (
+    afterId: string | null,
+    choice: AddChoice,
+    { sameGroup = false, keepCondition = true } = {},
+  ) =>
     commitFields((prev) => {
       const i = afterId ? prev.findIndex((f) => f.id === afterId) : -1;
       const anchor = i >= 0 ? prev[i] : undefined;
       const page = anchor?.page ?? activePage;
       const uniqueKey = uniqueKeyFactory(prev);
 
+      const newField = (type: string): Field =>
+        type === MEDIA_TYPE
+          ? {
+              ...makeField("plain_text", page),
+              type: MEDIA_TYPE as Field["type"],
+              label: "",
+              placeholder: "",
+              required: false,
+            }
+          : makeField(type, page);
+
       let created =
-        choice.kind === "type" ? [makeField(choice.type, page)] : buildCommonQuestion(choice.id, { page, uniqueKey });
+        choice.kind === "type" ? [newField(choice.type)] : buildCommonQuestion(choice.id, { page, uniqueKey });
 
       // Stay inside the anchor's "If …" section
-      if (anchor?.conditional) {
+      if (keepCondition && anchor?.conditional) {
         created = created.map((f) => ({ ...f, conditional: f.conditional ?? anchor.conditional }));
       }
 
@@ -567,29 +600,29 @@ export default function EditOrganizerFormPage() {
       });
 
     /** Follow-up count per option for a question */
-  const followUpCounts = (field: Field) => {
-    const counts: Record<string, number> = {};
-    if (!field.field_key) return counts;
-    for (const f of fields) {
-      if (f.conditional?.fieldKey === field.field_key) {
-        counts[f.conditional.value] = (counts[f.conditional.value] ?? 0) + 1;
+    const followUpCounts = (field: Field) => {
+      const counts: Record<string, number> = {};
+      if (!field.field_key) return counts;
+      for (const f of fields) {
+        if (f.conditional?.fieldKey === field.field_key) {
+          counts[f.conditional.value] = (counts[f.conditional.value] ?? 0) + 1;
+        }
       }
-    }
-    return counts;
-  };
+      return counts;
+    };
 
-  /** Adds a follow-up for one answer, or jumps to the existing card */
-  const addFollowUp = (parentId: string, option: string) => {
-    const list = fieldsRef.current;
-    const parent = list.find((f) => f.id === parentId);
-    if (!parent || !option.trim()) return;
+    /** Adds a follow-up for one answer, or jumps to the existing card */
+    const addFollowUp = (parentId: string, option: string) => {
+      const list = fieldsRef.current;
+      const parent = list.find((f) => f.id === parentId);
+      if (!parent || !option.trim()) return;
 
-    if (parent.field_key && childrenOf(list, parent, new Set([option])).length > 0) {
-      document
-        .getElementById(conditionDomId(parent.field_key, option))
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
+      if (parent.field_key && childrenOf(list, parent, new Set([option])).length > 0) {
+        document
+          .getElementById(conditionDomId(parent.field_key, option))
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
 
     commitFields((prev) => {
       const i = prev.findIndex((f) => f.id === parentId);
@@ -599,7 +632,7 @@ export default function EditOrganizerFormPage() {
       let base = prev;
       let key = prev[i].field_key;
       if (!key) {
-        key = uniqueKeyFactory(prev)(toFieldKey(prev[i].label));
+        key = uniqueKeyFactory(prev)(toFieldKey(stripHtml(prev[i].label)));
         base = prev.map((f) => (f.id === parentId ? { ...f, field_key: key } : f));
       }
 
@@ -703,49 +736,98 @@ export default function EditOrganizerFormPage() {
     const pageBlockIds = toBlocks(pageFields).map((b) => b.items[0].id);
 
     const renderBlock = (block: Field[]) => {
-    const first = block[0];
-    const index = pageBlockIds.indexOf(first.id);
+      const first = block[0];
+      const index = pageBlockIds.indexOf(first.id);
+      const isDivider = block.length === 1 && first.type === "divider";
 
-    return (
-      // Every block gets the rail; short blocks sit centred against it
-      <div key={first.id} className="group/block relative flex min-h-[130px] flex-col justify-center">
-        <div className="grid grid-cols-1 gap-x-[60px] gap-y-[20px] md:grid-cols-2">
-          {block.map((field, i) => (
-            <div key={field.id} className={isFullWidth(field) ? "md:col-span-2" : undefined}>
-              <EditableField
-                field={field}
-                canMoveLeft={i > 0}
-                canMoveRight={i < block.length - 1}
-                onChange={(updates) => updateField(field.id, updates)}
-                onDelete={() => deleteFields([field.id])}
-                onDuplicate={() => duplicateField(field.id)}
-                onAdd={(choice) => insertFields(field.id, choice, { sameGroup: true })}
-                onMoveLeft={() => moveField(field.id, -1)}
-                onMoveRight={() => moveField(field.id, 1)}
-                followUps={followUpCounts(field)}
-                onFollowUp={
-                  CONDITIONAL_TYPES.has(normalizeType(field.type)) ? (option) => addFollowUp(field.id, option) : undefined
-                }
-              />
-            </div>
-          ))}
+      return (
+        // Blocks (except dividers) get the rail; short blocks sit centred against it
+        <div
+          key={first.id}
+          className={`group/block relative flex flex-col justify-center ${isDivider ? "" : "min-h-[130px]"}`}
+        >
+          <div className="grid grid-cols-1 gap-x-[60px] gap-y-[20px] md:grid-cols-2">
+            {block.map((field, i) => (
+              <div key={field.id} className={isFullWidth(field) ? "md:col-span-2" : undefined}>
+                <EditableField
+                  field={field}
+                  canMoveLeft={i > 0}
+                  canMoveRight={i < block.length - 1}
+                  onChange={(updates) => updateField(field.id, updates)}
+                  onDelete={() => deleteFields([field.id])}
+                  onDuplicate={() => duplicateField(field.id)}
+                  onAdd={(choice) => insertFields(field.id, choice, { sameGroup: field.type !== "divider" })}
+                  onMoveLeft={() => moveField(field.id, -1)}
+                  onMoveRight={() => moveField(field.id, 1)}
+                  followUps={followUpCounts(field)}
+                  onFollowUp={
+                    CONDITIONAL_TYPES.has(normalizeType(field.type)) ? (option) => addFollowUp(field.id, option) : undefined
+                  }
+                  onUploadMedia={uploadMedia}
+                />
+              </div>
+            ))}
+          </div>
+
+          {!isDivider && (
+            <BlockRail
+              noun={block.length > 1 ? "group" : "question"}
+              canMoveUp={index > 0}
+              canMoveDown={index !== -1 && index < pageBlockIds.length - 1}
+              onMoveUp={() => moveBlock(first.id, -1)}
+              onMoveDown={() => moveBlock(first.id, 1)}
+              onDelete={() => deleteFields(block.map((f) => f.id))}
+              onAdd={(choice) =>
+                insertFields(block[block.length - 1].id, choice, { sameGroup: choice.kind === "type" })
+              }
+            />
+          )}
         </div>
+      );
+    };
 
-        <BlockRail
-          noun={block.length > 1 ? "group" : "question"}
-          canMoveUp={index > 0}
-          canMoveDown={index !== -1 && index < pageBlockIds.length - 1}
-          onMoveUp={() => moveBlock(first.id, -1)}
-          onMoveDown={() => moveBlock(first.id, 1)}
-          onDelete={() => deleteFields(block.map((f) => f.id))}
-          onAdd={(choice) => insertFields(block[block.length - 1].id, choice)}
-        />
-      </div>
-    );
-  };
+  type Node = { key: string; afterId: string; el: ReactNode };
 
-  const renderBlocks = (list: Field[]) => toBlocks(list).map((b) => renderBlock(b.items));
+  const blockNodes = (list: Field[]): Node[] =>
+    toBlocks(list).map((b) => ({
+      key: b.items[0].id,
+      afterId: b.items[b.items.length - 1].id,
+      el: renderBlock(b.items),
+    }));
 
+  /** Nodes with an insert line between each pair */
+  const withGaps = (nodes: Node[], gapClass: string, keepCondition: boolean) =>
+    nodes.map((n, i) => (
+      <Fragment key={n.key}>
+        {n.el}
+        {i < nodes.length - 1 && (
+          <InsertGap className={gapClass} onAdd={(choice) => insertFields(n.afterId, choice, { keepCondition })} />
+        )}
+      </Fragment>
+    ));
+
+  const topNodes: Node[] = runsBy(pageFields, conditionKey).flatMap((run) => {
+    if (run.key === "always") return blockNodes(run.items);
+    const cond = run.items[0].conditional!;
+    const last = run.items[run.items.length - 1];
+    return [
+      {
+        key: `${run.key}-${run.items[0].id}`,
+        afterId: last.id,
+        el: (
+          <ConditionalSection
+            id={conditionDomId(cond.fieldKey, cond.value)}
+            value={cond.value}
+            canRemove={!run.items.some((f) => PROTECTED_FIELD_KEYS.includes(f.field_key))}
+            onRemove={() => removeCondition(run.items.map((f) => f.id))}
+          >
+            {withGaps(blockNodes(run.items), "h-[50px]", true)}
+          </ConditionalSection>
+        ),
+      },
+    ];
+  });
+    
   const navigator = (
     <PageNavigator
       pageCount={pageCount}
@@ -759,6 +841,7 @@ export default function EditOrganizerFormPage() {
   );
 
   return (
+    <CommonQuestionsProvider value={missingPresets}>
     <main className={`min-h-screen bg-[#F7F7F7] ${setLimitOpen || publishOpen ? "h-screen overflow-hidden" : ""}`}>
       <Navbar />
 
@@ -1025,27 +1108,14 @@ export default function EditOrganizerFormPage() {
           )}
 
           {/* Fields */}
-          <div className="flex flex-col gap-[50px] md:gap-[150px]">
-            {runsBy(pageFields, conditionKey).map((run) => {
-              if (run.key === "always") {
-                return <Fragment key={`always-${run.items[0].id}`}>{renderBlocks(run.items)}</Fragment>;
-              }
-              const cond = run.items[0].conditional!;
-              return (
-                <ConditionalSection
-                  key={`${run.key}-${run.items[0].id}`}
-                  id={conditionDomId(cond.fieldKey, cond.value)}
-                  value={cond.value}
-                  canRemove={!run.items.some((f) => PROTECTED_FIELD_KEYS.includes(f.field_key))}
-                  onRemove={() => removeCondition(run.items.map((f) => f.id))}
-                  onAdd={(choice) => insertFields(run.items[run.items.length - 1].id, choice)}
-                >
-                  {renderBlocks(run.items)}
-                </ConditionalSection>
-              );
-            })}
+          <div className="flex flex-col">
+            {withGaps(topNodes, "h-[50px] md:h-[150px]", false)}
 
-            <div className="flex items-center gap-[8px] font-inter text-[15px] text-[#A5A5A5]">
+            <div
+              className={`flex items-center gap-[8px] font-inter text-[15px] text-[#A5A5A5] ${
+                topNodes.length ? "mt-[50px] md:mt-[150px]" : ""
+              }`}
+            >
               <AddFieldMenu onSelect={(choice) => insertFields(null, choice)} label="Add question" align="left" />
               {pageFields.length === 0 ? "Add your first question" : "Add question"}
             </div>
@@ -1072,5 +1142,6 @@ export default function EditOrganizerFormPage() {
         />
       )}
     </main>
+    </CommonQuestionsProvider>
   );
 }
