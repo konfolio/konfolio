@@ -1,9 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Calendar, Check, ChevronDown, CornerDownRight, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  Calendar,
+  Check,
+  ChevronDown,
+  CornerDownRight,
+  FileText,
+  Image as ImageIcon,
+  Link as LinkIcon,
+  Trash2,
+} from "lucide-react";
+import {
+  DEFAULT_WORD_LIMIT,
+  MEDIA_TYPE,
+  isImageUrl,
+  isKonfolioLinkField,
+  isMerchandiseField,
+} from "@/components/FieldRenderer";
+import { RichTextInput, normalizeUrl, readEditor } from "@/components/forms/RichText";
 import { AddFieldMenu, FieldActionsMenu, type AddChoice } from "@/components/forms/FieldMenus";
-import { DEFAULT_WORD_LIMIT, isKonfolioLinkField, isMerchandiseField } from "@/components/FieldRenderer";
 import { OPTION_TYPES, isQuestionType, normalizeType, type Field } from "@/lib/formFieldPresets";
 
 export type { Field };
@@ -29,38 +45,8 @@ type Props = {
   onMoveRight: () => void;
   followUps?: Record<string, number>;
   onFollowUp?: (option: string) => void;
+  onUploadMedia?: (file: File) => Promise<string>;
 };
-
-/** Text input that grows with its content */
-function InlineInput({
-  value,
-  onChange,
-  placeholder,
-  label,
-  className,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  label: string;
-  className: string;
-}) {
-  return (
-    <span className="inline-grid min-w-[3ch] max-w-full">
-      <span aria-hidden="true" className={`invisible col-start-1 row-start-1 whitespace-pre ${className}`}>
-        {value || placeholder}
-      </span>
-      <input
-        value={value}
-        placeholder={placeholder}
-        aria-label={label}
-        size={1}
-        onChange={(e) => onChange(e.target.value)}
-        className={`col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none placeholder:text-[#A5A5A5] ${className}`}
-      />
-    </span>
-  );
-}
 
 function OptionMark({ type, faded = false }: { type: "radio" | "checkbox"; faded?: boolean }) {
   return (
@@ -189,6 +175,363 @@ function RequiredToggle({ checked, onChange }: { checked: boolean; onChange: (va
   );
 }
 
+const MAX_MEDIA_MB = 10;
+
+/** Organizer uploads an image or file that applicants will see */
+function MediaEditor({
+  url,
+  name,
+  onUpload,
+  onChange,
+}: {
+  url?: string;
+  name: string;
+  onUpload?: (file: File) => Promise<string>;
+  onChange: (updates: Partial<Field>) => void;
+}) {
+  const inputId = useId();
+  const [busy, setBusy] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+
+  const upload = async (file?: File | null) => {
+    if (!file || busy || !onUpload) return;
+    if (file.size > MAX_MEDIA_MB * 1024 * 1024) {
+      alert(`Please choose a file under ${MAX_MEDIA_MB} MB.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const publicUrl = await onUpload(file);
+      onChange({ placeholder: publicUrl, label: file.name });
+    } catch (err) {
+      console.error("Media upload failed:", err);
+      alert("Upload failed. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const picker = (
+    <input
+      id={inputId}
+      type="file"
+      className="sr-only"
+      disabled={busy}
+      onChange={(e) => {
+        upload(e.target.files?.[0]);
+        e.target.value = "";
+      }}
+    />
+  );
+
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOver(true);
+    },
+    onDragLeave: () => setDragOver(false),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOver(false);
+      upload(e.dataTransfer.files?.[0]);
+    },
+  };
+
+  if (!url) {
+    return (
+      <label
+        htmlFor={inputId}
+        {...dropProps}
+        className={`flex h-[140px] w-full cursor-pointer flex-col items-center justify-center gap-[8px] rounded-[15px] border border-dashed text-center font-inter text-[14px] leading-[140%] text-[#A5A5A5] transition-colors ${
+          dragOver ? "border-[#262626] bg-black/10" : "border-[#A5A5A5] bg-transparent hover:border-[#262626] hover:bg-black/5"
+        }`}
+      >
+        <ImageIcon aria-hidden="true" className="h-10 w-10" strokeWidth={1.25} />
+        <span>
+          {busy ? (
+            "Uploading…"
+          ) : (
+            <>
+              Drop image or file here or
+              <br />
+              click to open files
+            </>
+          )}
+        </span>
+        {picker}
+      </label>
+    );
+  }
+
+  return (
+    <div {...dropProps} className="flex flex-col gap-[8px]">
+      {isImageUrl(url) ? (
+        // eslint-disable-next-line @next/next/no-img-element -- keeps the image's own aspect ratio
+        <img src={url} alt="" className={`block h-auto w-full rounded-[15px] ${dragOver ? "opacity-60" : ""}`} />
+      ) : (
+        <div
+          className={`flex items-center gap-[12px] rounded-[15px] border bg-white px-[20px] py-[16px] font-inter text-[15px] text-[#262626] ${
+            dragOver ? "border-[#262626]" : "border-[#E5E5E5]"
+          }`}
+        >
+          <FileText aria-hidden="true" className="h-6 w-6 shrink-0 text-[#A5A5A5]" strokeWidth={1.25} />
+          <span className="truncate">{name || "Attached file"}</span>
+        </div>
+      )}
+      <div className={`flex justify-end gap-[15px] font-inter text-[13px] text-[#A5A5A5] ${REVEAL}`}>
+        <label htmlFor={inputId} className="cursor-pointer hover:text-[#262626]">
+          {busy ? "Uploading…" : "Replace"}
+        </label>
+        <button
+          type="button"
+          onClick={() => onChange({ placeholder: "", label: "" })}
+          className="cursor-pointer hover:text-[#FF4603]"
+        >
+          Remove
+        </button>
+        {picker}
+      </div>
+    </div>
+  );
+}
+
+/** Body Text: rich text plus links; link / H / Aa sit under the line */
+function BodyTextEditor({
+  field,
+  onChange,
+}: {
+  field: Field;
+  onChange: (updates: Partial<Field>) => void;
+}) {
+  const heading = field.textStyle === "heading";
+  const editor = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const saved = useRef<Range | null>(null);
+  const [link, setLink] = useState<{ mode: "form" | "view"; anchor: HTMLAnchorElement | null } | null>(null);
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const [hint, setHint] = useState("");
+
+  const emit = () => {
+    if (editor.current) onChange({ placeholder: readEditor(editor.current) });
+  };
+  const close = () => {
+    setLink(null);
+    setError("");
+  };
+
+  // Close the link box on outside click or Escape
+  useEffect(() => {
+    if (!link) return;
+    const onDown = (e: MouseEvent) => {
+      if (!panel.current?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [link]);
+
+  useEffect(() => {
+    if (!hint) return;
+    const t = setTimeout(() => setHint(""), 2500);
+    return () => clearTimeout(t);
+  }, [hint]);
+
+  const linkAtSelection = () => {
+    const n = window.getSelection()?.anchorNode ?? null;
+    const el = n?.nodeType === Node.TEXT_NODE ? n.parentElement : (n as Element | null);
+    return el && editor.current?.contains(el) ? el.closest("a") : null;
+  };
+
+  const startLink = () => {
+    const sel = window.getSelection();
+    if (!sel?.rangeCount || !editor.current?.contains(sel.anchorNode)) {
+      setHint("Select text first");
+      return;
+    }
+    const existing = linkAtSelection();
+    if (existing) {
+      setUrl(existing.getAttribute("href") ?? "");
+      setLink({ mode: "form", anchor: existing });
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (range.collapsed) {
+      setHint("Select text first");
+      return;
+    }
+    saved.current = range.cloneRange();
+    setUrl("");
+    setLink({ mode: "form", anchor: null });
+  };
+
+  const applyLink = () => {
+    const href = normalizeUrl(url);
+    if (!href) {
+      setError("Enter a valid link, like yourevent.com");
+      return;
+    }
+    if (link?.anchor) {
+      link.anchor.setAttribute("href", href);
+    } else if (saved.current && editor.current) {
+      editor.current.focus();
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(saved.current);
+      document.execCommand("createLink", false, href);
+    }
+    emit();
+    close();
+  };
+
+  const removeLink = (a: HTMLAnchorElement) => {
+    editor.current?.focus();
+    const range = document.createRange();
+    range.selectNodeContents(a);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    document.execCommand("unlink");
+    emit();
+    close();
+  };
+
+  const styleButton = (active: boolean) =>
+    `cursor-pointer ${active ? "text-[#262626]" : "text-[#A5A5A5] hover:text-[#262626]"}`;
+
+  return (
+    <div>
+      <div className="border-b border-transparent pb-[6px] transition-colors focus-within:border-[#D3D3D3] group-hover/field:border-[#D3D3D3]">
+        <RichTextInput
+          ref={editor}
+          value={field.placeholder ?? ""}
+          onChange={(html) => onChange({ placeholder: html })}
+          placeholder="As the wise once said…"
+          ariaLabel="Body text"
+          onLinkClick={(a) => setLink({ mode: "view", anchor: a })}
+          className={`min-h-[24px] w-full font-inter leading-[140%] text-[#262626] ${
+            heading ? "text-[20px]" : "text-[15px]"
+          }`}
+        />
+      </div>
+
+      <div ref={panel} className="relative">
+        <div className={`mt-[8px] flex items-center justify-end gap-[10px] font-inter text-[14px] ${REVEAL}`}>
+          {hint && (
+            <span role="status" className="mr-auto text-[12px] text-[#A5A5A5]">
+              {hint}
+            </span>
+          )}
+          <button
+            type="button"
+            aria-label="Heading style"
+            aria-pressed={heading}
+            onClick={() => onChange({ textStyle: "heading" })}
+            className={styleButton(heading)}
+          >
+            H
+          </button>
+          <button
+            type="button"
+            aria-label="Body style"
+            aria-pressed={!heading}
+            onClick={() => onChange({ textStyle: "body" })}
+            className={styleButton(!heading)}
+          >
+            Aa
+          </button>
+          <button
+            type="button"
+            aria-label="Add link"
+            aria-pressed={Boolean(link)}
+            onMouseDown={(e) => {
+              e.preventDefault(); // keep the text selection
+              startLink();
+            }}
+            className={`flex items-center ${styleButton(Boolean(link))}`}
+          >
+            <LinkIcon className="h-[15px] w-[15px]" strokeWidth={1.5} />
+          </button>
+        </div>
+
+        {link && (
+          <div
+            role="dialog"
+            aria-label="Link"
+            className="absolute right-0 top-full z-40 mt-[6px] w-[300px] rounded-[15px] bg-white p-[12px] shadow-[2px_4px_25px_rgba(0,0,0,0.12)]"
+          >
+            {link.mode === "view" && link.anchor ? (
+              <div className="flex items-center gap-[10px] font-inter text-[13px] text-[#262626]">
+                <a
+                  href={link.anchor.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-w-0 flex-1 truncate text-[#A5A5A5] underline"
+                >
+                  {link.anchor.getAttribute("href")}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUrl(link.anchor!.getAttribute("href") ?? "");
+                    setLink({ mode: "form", anchor: link.anchor });
+                  }}
+                  className="cursor-pointer hover:opacity-70"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeLink(link.anchor!)}
+                  className="cursor-pointer hover:text-[#FF4603]"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  applyLink();
+                }}
+                className="flex flex-col gap-[6px]"
+              >
+                <div className="flex items-center gap-[8px]">
+                  <input
+                    autoFocus
+                    value={url}
+                    onChange={(e) => {
+                      setUrl(e.target.value);
+                      setError("");
+                    }}
+                    placeholder="yourevent.com"
+                    aria-label="Link URL"
+                    aria-invalid={Boolean(error)}
+                    className="h-[32px] min-w-0 flex-1 rounded-[8px] border border-[#A5A5A5]/50 px-[10px] font-inter text-[14px] text-[#262626] outline-none placeholder:text-[#A5A5A5] focus:border-[#262626]/60"
+                  />
+                  <button
+                    type="submit"
+                    className="h-[32px] cursor-pointer rounded-full bg-[#262626] px-[14px] font-inter text-[13px] text-white hover:bg-black"
+                  >
+                    Apply
+                  </button>
+                </div>
+                {error && <p className="m-0 font-inter text-[12px] text-[#DC2626]">{error}</p>}
+              </form>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function EditableField({
   field,
   canMoveLeft,
@@ -201,13 +544,15 @@ export default function EditableField({
   onMoveRight,
   followUps,
   onFollowUp,
+  onUploadMedia,
 }: Props) {
 
   const [commonTagsOpen, setCommonTagsOpen] = useState(false);
-  const type = normalizeType(field.type);
+  const type = field.type === MEDIA_TYPE ? MEDIA_TYPE : normalizeType(field.type);
   const options = field.options ?? [];
-  const question = isQuestionType(type);
-  const fixedWidth = question && type !== "long_text";
+  const question = type !== MEDIA_TYPE && isQuestionType(type);
+  const fixedWidth = question && !["long_text", "file", "image"].includes(type);
+  const hasSideMenu = question || type === "plain_text";
   const followProps = onFollowUp ? { followUps, onFollowUp } : {};
 
   const setOptions = (next: string[]) => onChange({ options: next });
@@ -345,49 +690,48 @@ export default function EditableField({
           </div>
         );
 
-      case "plain_text": {
-        const heading = field.textStyle === "heading";
+        case MEDIA_TYPE:
         return (
-          <div className="flex items-end gap-[12px] border-b border-transparent pb-[6px] transition-colors focus-within:border-[#D3D3D3] group-hover/field:border-[#D3D3D3]">
-            <textarea
-              value={field.placeholder}
-              onChange={(e) => onChange({ placeholder: e.target.value })}
-              placeholder="As the wise once said…"
-              aria-label="Body text"
-              rows={1}
-              className={`min-h-[24px] min-w-0 flex-1 resize-none bg-transparent font-inter leading-[140%] text-[#262626] outline-none placeholder:text-[#999999] [field-sizing:content] ${
-                heading ? "text-[20px]" : "text-[15px]"
-              }`}
-            />
-            <div className={`flex shrink-0 items-center gap-[10px] font-inter text-[14px] ${REVEAL}`}>
+          <div className="relative">
+            <MediaEditor url={field.placeholder} name={field.label} onUpload={onUploadMedia} onChange={onChange} />
+            <div className={`absolute left-full top-0 z-10 flex flex-col items-center gap-[16px] pl-[16px] ${REVEAL}`}>
+              {actions}
               <button
                 type="button"
-                aria-label="Heading style"
-                aria-pressed={heading}
-                onClick={() => onChange({ textStyle: "heading" })}
-                className={`cursor-pointer ${heading ? "text-[#262626]" : "text-[#A5A5A5] hover:text-[#262626]"}`}
+                aria-label="Delete image or file"
+                onClick={onDelete}
+                className="flex h-[24px] w-[24px] cursor-pointer items-center justify-center text-[#A5A5A5] transition-colors hover:text-[#FF4603]"
               >
-                H
-              </button>
-              <button
-                type="button"
-                aria-label="Body style"
-                aria-pressed={!heading}
-                onClick={() => onChange({ textStyle: "body" })}
-                className={`cursor-pointer ${!heading ? "text-[#262626]" : "text-[#A5A5A5] hover:text-[#262626]"}`}
-              >
-                Aa
+                <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
               </button>
             </div>
-            {actions}
           </div>
         );
-      }
+
+      case "plain_text":
+        return <BodyTextEditor field={field} onChange={onChange} />;
 
       case "divider":
         return (
-          <div className="py-[12px]">
-            <hr className="m-0 border-0 border-t border-[#A5A5A5]" />
+          <div className="relative py-[12px]">
+            <hr className="m-0 w-full border-0 border-t border-[#d3d3d3]" />
+            <div
+              className={`absolute left-full top-1/2 z-10 flex -translate-y-1/2 items-center gap-[8px] pl-[8px] ${REVEAL}`}
+            >
+              <AddFieldMenu
+                onSelect={onAdd}
+                label="Add question below divider"
+                triggerClassName="text-[#A5A5A5] hover:text-[#262626]"
+              />
+              <button
+                type="button"
+                aria-label="Delete divider"
+                onClick={onDelete}
+                className="flex h-[24px] w-[24px] cursor-pointer items-center justify-center text-[#262626] transition-colors hover:text-[#FF4603]"
+              >
+                <Trash2 className="h-[20px] w-[20px]" strokeWidth={1.5} />
+              </button>
+            </div>
           </div>
         );
 
@@ -399,15 +743,16 @@ export default function EditableField({
   return (
     <div className={`group/field relative ${fixedWidth ? "md:w-[450px] md:max-w-full" : ""}`}>
       {question && (
-        <div className="mb-[8px] flex min-w-0 items-center">
-          <InlineInput
+        <div className="mb-[8px] flex min-w-0 items-start">
+          <RichTextInput
             value={field.label}
             onChange={(label) => onChange({ label })}
             placeholder="Question"
-            label="Question"
-            className={LABEL}
+            ariaLabel="Question"
+            singleLine
+            className={`min-w-[3ch] ${LABEL}`}
           />
-          {field.required && <span className={`ml-[5px] ${ASTERISK}`}>*</span>}
+          {field.required && <span className={`ml-[5px] shrink-0 ${ASTERISK}`}>*</span>}
         </div>
       )}
 
@@ -420,10 +765,10 @@ export default function EditableField({
       )}
 
       {/* ⋮ beside the label, + beside the input, delete beside "Required" */}
-      {question && (
+      {hasSideMenu && (
         <div className={`absolute left-full top-0 z-10 flex flex-col items-center gap-[16px] pl-[16px] ${REVEAL}`}>
           {actions}
-          <AddFieldMenu onSelect={onAdd} label="Add question next to this one" />
+          <AddFieldMenu onSelect={onAdd} label="Add question next to this one" exclude={["divider"]} />
           <button
             type="button"
             aria-label="Delete question"

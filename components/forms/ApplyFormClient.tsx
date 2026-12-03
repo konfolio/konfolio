@@ -7,6 +7,7 @@ import Link from "next/link";
 import Image from "next/image";
 
 import { supabase } from "@/lib/supabaseClient";
+import { stripHtml } from "@/components/forms/RichText";
 import AutofillDrawer from "@/components/autofill/AutofillDrawer";
 import AutofillPromptCard from "@/components/autofill/AutofillPromptCard";
 import StatusBanner from "@/components/StatusBanner";
@@ -225,7 +226,7 @@ export default function ApplyFormClient({
     if (missing.length > 0) {
       alert(
         `Please fill in all required fields: ${missing
-          .map((f: any) => f.label)
+          .map((f: any) => stripHtml(f.label))
           .join(", ")}`,
       );
 
@@ -779,7 +780,7 @@ export default function ApplyFormClient({
                         (Array.isArray(responses[f.id]) && responses[f.id].length === 0)),
                   );
                   if (!isPreview && missing.length > 0) {
-                    alert(`Please fill in: ${missing.map((f: any) => f.label).join(", ")}`);
+                    alert(`Please fill in: ${missing.map((f: any) => stripHtml(f.label)).join(", ")}`);
                     return;
                   }
                   goToPage(currentPage + 1);

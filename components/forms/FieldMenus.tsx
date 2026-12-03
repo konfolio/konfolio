@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlignJustify,
   ArrowLeft,
@@ -32,18 +32,26 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   radio: CircleDot,
   checkbox: CheckCheck,
   plain_text: AlignJustify,
-  image: ImageIcon,
+  image: ImageIcon, // legacy
+  media: ImageIcon,
   file: Upload,
   divider: Minus,
 };
 
+type CommonQuestion = (typeof COMMON_QUESTIONS)[number];
+
+/** Presets the + menu offers; the editor passes only the ones missing from the form */
+const CommonQuestionsContext = createContext<readonly CommonQuestion[]>(COMMON_QUESTIONS);
+export const CommonQuestionsProvider = CommonQuestionsContext.Provider;
+
 /* ---------- Building blocks ---------- */
-type Align = "left" | "right" | "side";
+type Align = "left" | "right" | "side" | "center";
 
 const POPOVER_POSITION: Record<Align, string> = {
   left: "left-0 top-full mt-[6px]",
   right: "right-0 top-full mt-[6px]",
   side: "left-full top-0 ml-[12px]",
+  center: "left-1/2 top-full mt-[6px] -translate-x-1/2",
 };
 
 function MenuPopover({
@@ -163,6 +171,7 @@ const ADD_SECTIONS: [string, string][][] = [
     ["short_text", "Short Response"],
     ["long_text", "Long Response"],
     ["date", "Date Input"],
+    ["file", "Import File"],
   ],
   [
     ["dropdown", "Dropdown Select"],
@@ -171,8 +180,7 @@ const ADD_SECTIONS: [string, string][][] = [
   ],
   [
     ["plain_text", "Body Text"],
-    ["image", "Image"],
-    ["file", "Import File"],
+    ["media", "Image / File"],
     ["divider", "Divider"],
   ],
 ];
@@ -181,23 +189,32 @@ export function AddFieldMenu({
   onSelect,
   label = "Add question below",
   align = "right",
+  triggerClassName = "text-[#262626] transition-opacity hover:opacity-70",
+  exclude = [],
 }: {
   onSelect: (choice: AddChoice) => void;
   label?: string;
   align?: Align;
+  triggerClassName?: string;
+  /** Field types to leave out of this menu */
+  exclude?: readonly string[];
 }) {
-  const [commonOpen, setCommonOpen] = useState(false);
+  const [commonOpen, setCommonOpen] = useState(true);
+  const commonQuestions = useContext(CommonQuestionsContext);
+  const sections = ADD_SECTIONS.map((s) => s.filter(([type]) => !exclude.includes(type))).filter(
+    (s) => s.length > 0,
+  );
 
   return (
     <MenuPopover
       label={label}
       align={align}
-      triggerClassName="text-[#262626] transition-opacity hover:opacity-70"
+      triggerClassName={triggerClassName}
       icon={<Plus className="h-[18px] w-[18px]" strokeWidth={1.5} />}
     >
       {(close) => (
         <>
-          {ADD_SECTIONS.map((section, i) => (
+          {sections.map((section, i) => (
             <div key={i}>
               {i > 0 && <MenuDivider />}
               {section.map(([type, text]) => (
@@ -213,33 +230,38 @@ export function AddFieldMenu({
               ))}
             </div>
           ))}
-          <MenuDivider />
-          <button
-            type="button"
-            aria-expanded={commonOpen}
-            onClick={() => setCommonOpen((v) => !v)}
-            className="flex w-full cursor-pointer items-center gap-[12px] px-[15px] py-[6px] text-left font-inter text-[15px] leading-[140%] text-[#262626] hover:bg-black/[0.03]"
-          >
-            <ChevronDown
-              aria-hidden="true"
-              className={`h-[15px] w-[15px] text-[#A5A5A5] transition-transform ${commonOpen ? "" : "-rotate-90"}`}
-              strokeWidth={1.5}
-            />
-            Common Questions
-          </button>
-          {commonOpen &&
-            COMMON_QUESTIONS.map((q) => (
-              <MenuItem
-                key={q.id}
-                indent
-                icon={TYPE_ICONS[q.type]}
-                label={q.label}
-                onClick={() => {
-                  onSelect({ kind: "preset", id: q.id });
-                  close();
-                }}
-              />
-            ))}
+
+          {commonQuestions.length > 0 && (
+            <>
+              <MenuDivider />
+              <button
+                type="button"
+                aria-expanded={commonOpen}
+                onClick={() => setCommonOpen((v) => !v)}
+                className="flex w-full cursor-pointer items-center gap-[12px] px-[15px] py-[6px] text-left font-inter text-[15px] leading-[140%] text-[#262626] hover:bg-black/[0.03]"
+              >
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`h-[15px] w-[15px] text-[#A5A5A5] transition-transform ${commonOpen ? "" : "-rotate-90"}`}
+                  strokeWidth={1.5}
+                />
+                Common Questions
+              </button>
+              {commonOpen &&
+                commonQuestions.map((q) => (
+                  <MenuItem
+                    key={q.id}
+                    indent
+                    icon={TYPE_ICONS[q.type]}
+                    label={q.label}
+                    onClick={() => {
+                      onSelect({ kind: "preset", id: q.id });
+                      close();
+                    }}
+                  />
+                ))}
+            </>
+          )}
         </>
       )}
     </MenuPopover>
