@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import ImageIcon from "@/components/icons/ImageIcon"
 import SlidersIcon from "@/components/icons/SlidersIcon"
 import PencilIcon from "@/components/icons/PencilIcon"
@@ -29,6 +29,8 @@ type Props = {
   previousVendsLabel?: string
   previousVends?: string[]
   onChangePreviousVends?: (vals: string[]) => void
+  partnerPreviousVends?: string[]
+  onChangePartnerPreviousVends?: (vals: string[]) => void
 }
 
 const RECOMMENDED = [
@@ -53,6 +55,9 @@ const DEFAULT_EDITS: ImageEdits = {
 
 const MAX_VENDS = 4
 
+// Stable default: an inline `[]` re-triggers sync effects every render
+const EMPTY: string[] = []
+
 function makeDefaultCells(): Cell[] {
   return Array.from({ length: 8 }).map((_, i) => ({
     id: String(i),
@@ -62,6 +67,13 @@ function makeDefaultCells(): Cell[] {
     edits: { ...DEFAULT_EDITS },
   }))
 }
+
+// Laptop sizing: 4 columns × 2 rows of 274×345 cards with 15px gaps
+const CARD_RATIO = (4 * 274) / (2 * 345) // grid width per px of grid height
+const ROW_GAP = 15
+const COL_GAPS = 45
+const MAX_GRID_W = 1141
+const MIN_GRID_W = 640
 
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n))
@@ -81,14 +93,215 @@ function arraysEqual(a: string[], b: string[]) {
   return a.length === b.length && a.every((v, i) => v === b[i])
 }
 
+type VendTone = { primary: string; secondary: string; placeholder: string; icon: string; isDark: boolean }
+
+/** One person's previous vends (laptop+); mobile shows them in the profile accordion */
+function PreviousVendsBlock({
+  label,
+  values,
+  editable,
+  onChange,
+  tone,
+}: {
+  label: string
+  values: string[]
+  editable: boolean
+  onChange?: (vals: string[]) => void
+  tone: VendTone
+}) {
+  const [local, setLocal] = useState<string[]>([])
+  const [newVend, setNewVend] = useState("")
+  const addInputRef = useRef<HTMLInputElement | null>(null)
+  const [editingIdx, setEditingIdx] = useState<number | null>(null)
+  const [editingValue, setEditingValue] = useState("")
+  const editInputRef = useRef<HTMLInputElement | null>(null)
+  const lastSyncedRef = useRef<string[]>([])
+
+  // Escape cancels; this stops the blur that follows from saving anyway
+  const skipBlurSaveRef = useRef(false)
+
+  useEffect(() => {
+    const next = values.map((s) => (s || "").trim()).filter(Boolean).slice(0, MAX_VENDS)
+    if (arraysEqual(next, lastSyncedRef.current)) return
+    lastSyncedRef.current = next
+    setLocal(next)
+    setEditingIdx(null)
+    setEditingValue("")
+  }, [values])
+
+  useEffect(() => {
+    if (!editable || editingIdx === null) return
+    window.setTimeout(() => {
+      editInputRef.current?.focus()
+      editInputRef.current?.select()
+    }, 0)
+  }, [editingIdx, editable])
+
+  const commit = (next: string[]) => {
+    const normalized = next.map((s) => (s || "").trim()).filter(Boolean).slice(0, MAX_VENDS)
+    setLocal(normalized)
+    lastSyncedRef.current = normalized
+    onChange?.(normalized)
+  }
+
+  const cancelEdit = () => {
+    setEditingIdx(null)
+    setEditingValue("")
+  }
+
+  const addVend = () => {
+    const text = newVend.trim()
+    if (!editable || !text || local.length >= MAX_VENDS) return
+    commit([...local, text])
+    setNewVend("")
+    addInputRef.current?.focus()
+  }
+
+  const startEdit = (idx: number) => {
+    if (!editable) return
+    setEditingIdx(idx)
+    setEditingValue((local[idx] ?? "").trim())
+  }
+
+  const saveEdit = () => {
+    if (!editable || editingIdx === null) return
+    const next = [...local]
+    const text = editingValue.trim()
+    if (text) next[editingIdx] = text
+    else next.splice(editingIdx, 1)
+    commit(next)
+    cancelEdit()
+  }
+
+  const deleteVend = (idx: number) => {
+    if (!editable) return
+    commit(local.filter((_, i) => i !== idx))
+    if (editingIdx === idx) cancelEdit()
+  }
+
+  const parsed = useMemo(() => local.map(parseEventLine), [local])
+
+  // Keeps the other column in place when this person has none
+  if (!editable && local.length === 0) return <div aria-hidden="true" />
+
+  return (
+    <div className="flex w-full flex-col items-center gap-[6px] px-2">
+      <p className={`m-0 text-center font-inter text-[13px] font-normal leading-[16px] ${tone.secondary}`}>{label}</p>
+
+      <div className="flex flex-wrap items-center justify-center gap-x-[6px] gap-y-[4px]">
+        {parsed.map((ev, i) => {
+          const isEditing = editable && editingIdx === i
+          return (
+            <div key={`${ev.title}-${ev.year ?? ""}-${i}`} className="group flex items-center gap-[6px]">
+              {i !== 0 ? (
+                <span aria-hidden="true" className={`font-inter text-[16px] leading-[19px] ${tone.secondary}`}>|</span>
+              ) : null}
+
+              {isEditing ? (
+                <input
+                  ref={editInputRef}
+                  value={editingValue}
+                  onChange={(e) => setEditingValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault()
+                      saveEdit()
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault()
+                      skipBlurSaveRef.current = true
+                      cancelEdit()
+                    }
+                  }}
+                  onBlur={() => {
+                    if (skipBlurSaveRef.current) {
+                      skipBlurSaveRef.current = false
+                      return
+                    }
+                    saveEdit()
+                  }}
+                  aria-label="Edit previous vend"
+                  className={`w-[200px] bg-transparent text-center font-inter text-[16px] leading-[19px] outline-none ${tone.primary}`}
+                />
+              ) : (
+                <>
+                  {editable ? (
+                    <button
+                      type="button"
+                      onClick={() => startEdit(i)}
+                      className="flex cursor-text items-baseline gap-[6px]"
+                      aria-label={`Edit previous vend: ${ev.title}`}
+                    >
+                      <span className={`font-inter text-[16px] leading-[19px] ${tone.primary}`}>{ev.title}</span>
+                      {ev.year ? (
+                        <span className={`font-inter text-[12px] italic leading-[140%] ${tone.secondary}`}>{ev.year}</span>
+                      ) : null}
+                    </button>
+                  ) : (
+                    <span className="flex items-baseline gap-[6px]">
+                      <span className={`font-inter text-[16px] leading-[19px] ${tone.primary}`}>{ev.title}</span>
+                      {ev.year ? (
+                        <span className={`font-inter text-[12px] italic leading-[140%] ${tone.secondary}`}>{ev.year}</span>
+                      ) : null}
+                    </span>
+                  )}
+
+                  {editable ? (
+                    <span className="pointer-events-none ml-[4px] flex items-center gap-[6px] opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(i)}
+                        aria-label="Edit previous vend"
+                        className={`flex h-[16px] w-[16px] cursor-pointer items-center justify-center ${tone.icon}`}
+                      >
+                        <PencilIcon className="h-[16px] w-[16px]" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteVend(i)}
+                        aria-label="Delete previous vend"
+                        className={`flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-full ${tone.isDark ? "bg-white/40 text-black" : "bg-black/40 text-white"}`}
+                      >
+                        <X className="h-[14px] w-[14px]" />
+                      </button>
+                    </span>
+                  ) : null}
+                </>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      {editable && local.length < MAX_VENDS ? (
+        <input
+          ref={addInputRef}
+          value={newVend}
+          onChange={(e) => setNewVend(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return
+            e.preventDefault()
+            addVend()
+          }}
+          aria-label="Add previous vend"
+          placeholder={local.length > 0 ? "Type an event..." : "Vended Event 2025"}
+          className={`w-full max-w-[258px] bg-transparent text-center font-inter text-[16px] leading-[19px] outline-none ${tone.secondary} ${tone.placeholder}`}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 export default function EditSharedImageGrid({
   editable = true,
   backgroundIsDark = false,
   images,
   onChangeImages,
   previousVendsLabel = "Previous Vends",
-  previousVends = [],
+  previousVends = EMPTY,
   onChangePreviousVends,
+  partnerPreviousVends = EMPTY,
+  onChangePartnerPreviousVends,
 }: Props) {
   /* ---------- cells ---------- */
   const [cells, setCells] = useState<Cell[]>(() => {
@@ -176,96 +389,69 @@ export default function EditSharedImageGrid({
   const dragHandlers = (idx: number) =>
     editable
       ? {
-          onDragOver: (e: React.DragEvent) => {
-            e.preventDefault()
-            e.stopPropagation()
-            setDragOverIdx(idx)
-          },
-          onDragLeave: (e: React.DragEvent) => {
-            e.preventDefault()
-            e.stopPropagation()
-            setDragOverIdx((cur) => (cur === idx ? null : cur))
-          },
-          onDrop: (e: React.DragEvent) => {
-            e.preventDefault()
-            e.stopPropagation()
-            setDragOverIdx(null)
-            const file = e.dataTransfer.files?.[0]
-            if (file) setImageFromFile(idx, file)
-          },
-        }
+        onDragOver: (e: React.DragEvent) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setDragOverIdx(idx)
+        },
+        onDragLeave: (e: React.DragEvent) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setDragOverIdx((cur) => (cur === idx ? null : cur))
+        },
+        onDrop: (e: React.DragEvent) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setDragOverIdx(null)
+          const file = e.dataTransfer.files?.[0]
+          if (file) setImageFromFile(idx, file)
+        },
+      }
       : {}
 
-  /* ---------- previous vends (laptop+) ---------- */
-  const [localPrevVends, setLocalPrevVends] = useState<string[]>([])
-  const [newVend, setNewVend] = useState("")
-  const addInputRef = useRef<HTMLInputElement | null>(null)
-  const [editingIdx, setEditingIdx] = useState<number | null>(null)
-  const [editingValue, setEditingValue] = useState("")
-  const editInputRef = useRef<HTMLInputElement | null>(null)
-  const lastSyncedPrevRef = useRef<string[]>([])
+  /* ---------- fit the grid to the window height (laptop+) ---------- */
+  const sectionRef = useRef<HTMLElement>(null)
+  const vendsRef = useRef<HTMLDivElement>(null)
+  const [fitWidth, setFitWidth] = useState<number | null>(null)
 
-  useEffect(() => {
-    const next = (previousVends ?? []).map((s) => (s || "").trim()).filter(Boolean).slice(0, MAX_VENDS)
-    if (arraysEqual(next, lastSyncedPrevRef.current)) return
-    lastSyncedPrevRef.current = next
-    setLocalPrevVends(next)
-    setEditingIdx(null)
-    setEditingValue("")
-  }, [previousVends])
+  useLayoutEffect(() => {
+    const section = sectionRef.current
+    if (!section) return
+    const laptop = window.matchMedia("(min-width: 1024px)")
 
-  useEffect(() => {
-    if (!editable || editingIdx === null) return
-    window.setTimeout(() => {
-      editInputRef.current?.focus()
-      editInputRef.current?.select()
-    }, 0)
-  }, [editingIdx, editable])
+    const measure = () => {
+      if (!laptop.matches) {
+        setFitWidth(null)
+        return
+      }
+      // Space left below the header, minus padding and the previous vends row
+      const top = section.getBoundingClientRect().top + window.scrollY
+      const styles = getComputedStyle(section)
+      const padY = parseFloat(styles.paddingTop) + parseFloat(styles.paddingBottom)
+      const vendsH = vendsRef.current?.offsetHeight ?? 0
+      const gridH = window.innerHeight - top - padY - vendsH
 
-  const commitPrevVends = (next: string[]) => {
-    const normalized = next.map((s) => (s || "").trim()).filter(Boolean).slice(0, MAX_VENDS)
-    setLocalPrevVends(normalized)
-    lastSyncedPrevRef.current = normalized
-    onChangePreviousVends?.(normalized)
-  }
+      const next = Math.round(clamp((gridH - ROW_GAP) * CARD_RATIO + COL_GAPS, MIN_GRID_W, MAX_GRID_W))
+      setFitWidth((cur) => (cur === next ? cur : next))
+    }
 
-  const addVend = (raw: string) => {
-    const text = (raw || "").trim()
-    if (!editable || !text || localPrevVends.length >= MAX_VENDS) return
-    commitPrevVends([...localPrevVends, text])
-    setNewVend("")
-    addInputRef.current?.focus()
-  }
+    measure()
+    // Re-measure when the window or anything on the page (like the header) changes size
+    const observer = new ResizeObserver(measure)
+    observer.observe(document.body)
+    window.addEventListener("resize", measure)
+    laptop.addEventListener("change", measure)
 
-  const cancelEditVend = () => {
-    setEditingIdx(null)
-    setEditingValue("")
-  }
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", measure)
+      laptop.removeEventListener("change", measure)
+    }
+  }, [])
 
-  const startEditVend = (idx: number) => {
-    if (!editable) return
-    setEditingIdx(idx)
-    setEditingValue((localPrevVends[idx] ?? "").trim())
-  }
+  const fitStyle: React.CSSProperties | undefined = fitWidth ? { maxWidth: fitWidth } : undefined
 
-  const saveEditVend = () => {
-    if (!editable || editingIdx === null) return
-    const next = [...localPrevVends]
-    const text = editingValue.trim()
-    if (text) next[editingIdx] = text
-    else next.splice(editingIdx, 1)
-    commitPrevVends(next)
-    cancelEditVend()
-  }
-
-  const deleteVend = (idx: number) => {
-    if (!editable) return
-    commitPrevVends(localPrevVends.filter((_, i) => i !== idx))
-    if (editingIdx === idx) cancelEditVend()
-  }
-
-  const parsedPrevVends = useMemo(() => localPrevVends.map(parseEventLine), [localPrevVends])
-  const showPrevVendsSection = editable || localPrevVends.length > 0
+  const showPrevVendsSection = editable || previousVends.length > 0 || partnerPreviousVends.length > 0
 
   /* ---------- styles ---------- */
   const cardShellClass = backgroundIsDark
@@ -275,9 +461,9 @@ export default function EditSharedImageGrid({
   const cardShellStyle: React.CSSProperties = backgroundIsDark
     ? { boxShadow: "2px 4px 25px rgba(0,0,0,0.12)" }
     : {
-        boxShadow:
-          "2px 4px 25px rgba(165,165,165,0.1), inset 2.14645px 2.00046px 9.24px rgba(165,165,165,0.126), inset 1.21725px 1.13446px 4.62px rgba(165,165,165,0.126), inset 0 0 0 1px rgba(255,255,255,0.9)",
-      }
+      boxShadow:
+        "2px 4px 25px rgba(165,165,165,0.1), inset 2.14645px 2.00046px 9.24px rgba(165,165,165,0.126), inset 1.21725px 1.13446px 4.62px rgba(165,165,165,0.126), inset 0 0 0 1px rgba(255,255,255,0.9)",
+    }
 
   const gradientStyle: React.CSSProperties = {
     background: backgroundIsDark
@@ -290,15 +476,27 @@ export default function EditSharedImageGrid({
   const primaryTextClass = backgroundIsDark ? "text-white" : "text-[#262626]"
   const iconColorClass = backgroundIsDark ? "text-white" : "text-black"
 
+  const vendTone: VendTone = {
+    primary: primaryTextClass,
+    secondary: secondaryTextClass,
+    placeholder: secondaryPlaceholderClass,
+    icon: iconColorClass,
+    isDark: backgroundIsDark,
+  }
+
   return (
     <section
+      ref={sectionRef}
       className={[
         "mx-auto flex w-full flex-col items-center lg:pt-5",
-        editable ? "pb-[90px] lg:pb-[100px]" : "",
+        editable ? "pb-[90px] lg:pb-6" : "",
       ].join(" ")}
     >
-      <div className="w-full max-w-[1141px] sm:px-5 lg:px-6 min-[1190px]:px-0">
-        <div className="grid w-full grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-[15px] lg:grid-cols-4">
+      <div className="w-full sm:px-5 lg:px-6 min-[1190px]:px-0">
+        <div
+          className="mx-auto grid w-full max-w-[1141px] grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-[15px] lg:grid-cols-4"
+          style={fitStyle}
+        >
           {cells.map((cell, idx) => {
             const hasImage = Boolean(cell.src)
             const isEditorOpen = openEditorIdx === idx
@@ -451,106 +649,25 @@ export default function EditSharedImageGrid({
         </div>
       </div>
 
-      {/* Previous vends: laptop+ (mobile shows them in the profile accordion) */}
+      {/* Previous vends: laptop+, one column per person (mobile shows them in each profile) */}
       {showPrevVendsSection ? (
-        <div className="hidden w-full flex-col items-center gap-[6px] px-2 pt-[15px] lg:flex">
-          <p className={`m-0 text-center font-inter text-[13px] font-normal leading-[16px] ${secondaryTextClass}`}>
-            {previousVendsLabel}
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-x-[6px] gap-y-[4px]">
-            {parsedPrevVends.map((ev, i) => {
-              const isEditing = editable && editingIdx === i
-              return (
-                <div key={`${ev.title}-${ev.year ?? ""}-${i}`} className="group flex items-center gap-[6px]">
-                  {i !== 0 ? (
-                    <span aria-hidden="true" className={`font-inter text-[16px] leading-[19px] ${secondaryTextClass}`}>|</span>
-                  ) : null}
-
-                  {isEditing ? (
-                    <input
-                      ref={editInputRef}
-                      value={editingValue}
-                      onChange={(e) => setEditingValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault()
-                          saveEditVend()
-                        }
-                        if (e.key === "Escape") {
-                          e.preventDefault()
-                          cancelEditVend()
-                        }
-                      }}
-                      onBlur={saveEditVend}
-                      aria-label="Edit previous vend"
-                      className={`w-[240px] bg-transparent text-center font-inter text-[16px] leading-[19px] outline-none ${primaryTextClass}`}
-                    />
-                  ) : (
-                    <>
-                      {editable ? (
-                        <button
-                          type="button"
-                          onClick={() => startEditVend(i)}
-                          className="flex cursor-text items-baseline gap-[6px]"
-                          aria-label={`Edit previous vend: ${ev.title}`}
-                        >
-                          <span className={`font-inter text-[16px] leading-[19px] ${primaryTextClass}`}>{ev.title}</span>
-                          {ev.year ? (
-                            <span className={`font-inter text-[12px] italic leading-[140%] ${secondaryTextClass}`}>{ev.year}</span>
-                          ) : null}
-                        </button>
-                      ) : (
-                        <span className="flex items-baseline gap-[6px]">
-                          <span className={`font-inter text-[16px] leading-[19px] ${primaryTextClass}`}>{ev.title}</span>
-                          {ev.year ? (
-                            <span className={`font-inter text-[12px] italic leading-[140%] ${secondaryTextClass}`}>{ev.year}</span>
-                          ) : null}
-                        </span>
-                      )}
-
-                      {editable ? (
-                        <span className="pointer-events-none ml-[4px] flex items-center gap-[6px] opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-                          <button
-                            type="button"
-                            onClick={() => startEditVend(i)}
-                            aria-label="Edit previous vend"
-                            className={`flex h-[16px] w-[16px] cursor-pointer items-center justify-center ${iconColorClass}`}
-                          >
-                            <PencilIcon className="h-[16px] w-[16px]" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteVend(i)}
-                            aria-label="Delete previous vend"
-                            className={`flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-full ${backgroundIsDark ? "bg-white/40 text-black" : "bg-black/40 text-white"}`}
-                          >
-                            <X className="h-[14px] w-[14px]" />
-                          </button>
-                        </span>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-
-          {editable && localPrevVends.length < MAX_VENDS ? (
-            <input
-              ref={addInputRef}
-              value={newVend}
-              onChange={(e) => setNewVend(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter") return
-                e.preventDefault()
-                addVend(newVend)
-              }}
-              aria-label="Add previous vend"
-              placeholder={localPrevVends.length > 0 ? "Type an event..." : "Vended Event 2025"}
-              className={`w-full max-w-[258px] bg-transparent text-center font-inter text-[16px] leading-[19px] outline-none ${secondaryTextClass} ${secondaryPlaceholderClass}`}
+        <div ref={vendsRef} className="hidden w-full py-[15px] lg:block lg:px-6 min-[1190px]:px-0">
+          <div className="mx-auto grid w-full max-w-[1141px] grid-cols-2 gap-[15px]" style={fitStyle}>
+            <PreviousVendsBlock
+              label={previousVendsLabel}
+              values={previousVends}
+              editable={editable}
+              onChange={onChangePreviousVends}
+              tone={vendTone}
             />
-          ) : null}
+            <PreviousVendsBlock
+              label={previousVendsLabel}
+              values={partnerPreviousVends}
+              editable={editable}
+              onChange={onChangePartnerPreviousVends}
+              tone={vendTone}
+            />
+          </div>
         </div>
       ) : null}
 

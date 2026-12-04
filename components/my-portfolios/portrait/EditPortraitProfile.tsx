@@ -516,8 +516,8 @@ export default function EditPortraitProfile({
     : "hidden"
 
   const desktopHeaderClass = mobileCollapsed
-    ? "relative hidden w-full min-h-[180px] items-center justify-center overflow-visible min-[901px]:flex min-[901px]:pb-[18px] min-[1400px]:pb-0"
-    : "relative hidden w-full min-h-[180px] items-center justify-center overflow-visible min-[701px]:flex min-[701px]:pb-[18px] min-[1400px]:pb-0"
+    ? "relative hidden w-full py-5 items-center justify-center overflow-visible min-[901px]:flex min-[901px]:pb-[18px] min-[1400px]:pb-0"
+    : "relative hidden w-full py-5 items-center justify-center overflow-visible min-[701px]:flex min-[701px]:pb-[18px] min-[1400px]:pb-0"
 
   return (
     <>
@@ -617,11 +617,13 @@ export default function EditPortraitProfile({
 
               <div className="flex w-full justify-center">
                 {editable ? (
-                  <LinkPicker
-                    onAddLinkClick={onAddLinkClick}
-                    value={linksValue}
-                    onChange={onChangeLinks}
-                    bannerIsDark={bannerIsDark}
+                  <MerchTagPicker
+                    maxTags={8}
+                    onMerchClick={onMerchClick}
+                    value={merchTags}
+                    onChange={onChangeMerchTags}
+                    layout="inlineLeft"
+                    isDarkBanner={bannerIsDark}
                   />
                 ) : (
                   <div className="flex items-center justify-center gap-[25px]">
@@ -655,14 +657,17 @@ export default function EditPortraitProfile({
 
               <div className="flex w-full justify-center">
                 {editable ? (
-                  <MerchTagPicker
-                    maxTags={8}
-                    onMerchClick={onMerchClick}
-                    value={merchTags}
-                    onChange={onChangeMerchTags}
-                    layout="inlineLeft"
-                    isDarkBanner={bannerIsDark}
-                  />
+                  <div className={`w-full ${merchPickerBannerClass}`}>
+                    <MerchTagPicker
+                      singleLine
+                      maxTags={8}
+                      onMerchClick={onMerchClick}
+                      layout="inlineLeft"
+                      value={merchTags}
+                      onChange={onChangeMerchTags}
+                      isDarkBanner={bannerIsDark}
+                    />
+                  </div>
                 ) : (
                   <div className="flex w-full flex-wrap justify-center gap-[7px]">
                     {safeTags.map((t) => (
@@ -847,6 +852,7 @@ export default function EditPortraitProfile({
       <header className={desktopHeaderClass} style={{ backgroundColor: localBanner }}>
         {editable ? (
           <div className="absolute left-[8px] top-1/2 -translate-y-1/2 z-[20] hidden min-[1300px]:block min-[1200px]:left-[28px]">
+            
             <button
               type="button"
               aria-label="Back"
@@ -862,7 +868,7 @@ export default function EditPortraitProfile({
           </div>
         ) : null}
 
-        <div className="w-full max-w-[1182px] h-[102px] flex items-center gap-[20px] px-[24px] min-[1200px]:px-0">
+        <div className="w-full max-w-[1182px] min-h-[102px] flex items-start gap-[20px] px-[24px] min-[1200px]:px-0">
           <div
             className={[
               "relative w-[102px] h-[102px] min-w-[102px] shrink-0 bg-white rounded-[11.7339px] overflow-hidden",
@@ -904,8 +910,8 @@ export default function EditPortraitProfile({
             )}
           </div>
 
-          <div className="min-w-0 flex-1 h-[105px] flex items-center gap-[10px]">
-            <div className="min-w-0 flex-1 h-[100px] flex flex-col items-start gap-[15px]">
+          <div className="min-w-0 flex-1 flex items-start gap-[10px]">
+            <div className="min-w-0 flex-1 min-h-[100px] flex flex-col items-start gap-[15px]">
               <div className="w-full h-[21px] flex items-center gap-[10px] pt-[5px]">
                 <PortfolioField label="business name" editable={editable} isDark={bannerIsDark} indicatorPlacement="inline"><input
                   value={localBusiness}
@@ -968,8 +974,9 @@ export default function EditPortraitProfile({
 
               <div className="w-full min-h-[25px] flex items-start">
                 {editable ? (
-                  <div className={merchPickerBannerClass}>
+                  <div className={`w-full ${merchPickerBannerClass}`}>
                     <MerchTagPicker
+                      singleLine
                       maxTags={8}
                       onMerchClick={onMerchClick}
                       layout="inlineLeft"
@@ -1004,8 +1011,8 @@ export default function EditPortraitProfile({
               </div>
             </div>
 
-            <div className="flex w-[260px] min-w-[260px] shrink-0 flex-col items-end gap-[15px]">
-              <div className="flex h-[36px] w-full max-w-[205px] items-center justify-end gap-[16px] sm:gap-[30px]">
+            <div className="flex shrink-0 flex-col items-end gap-[5px]">
+              <div className="flex h-[36px] w-[205px] items-center justify-end gap-[16px] sm:gap-[30px]">
                 {editable ? (
                   <div
                     ref={colorButtonsWrapRef}
@@ -1081,8 +1088,8 @@ export default function EditPortraitProfile({
                 ) : null}
               </div>
 
-              <div className="w-[260px] h-[54px] flex flex-col items-end justify-center gap-[4px] pt-[4px]">
-                <PortfolioField label="your name" editable={editable} isDark={bannerIsDark}><input
+              <div className="min-h-[54px] flex flex-col items-end justify-center gap-[2px] pt-[4px]">
+                <PortfolioField label="your name" editable={editable} isDark={bannerIsDark} indicatorPlacement="trailing"><input
                   value={localName}
                   placeholder={NAME_PLACEHOLDER}
                   readOnly={!editable}
@@ -1103,7 +1110,7 @@ export default function EditPortraitProfile({
                   className={`w-full text-right font-inter font-normal text-[15px] leading-[18px] bg-transparent outline-none ${bannerPrimaryTextClass}`}
                 /></PortfolioField>
 
-                <div className="w-[260px] flex justify-end relative overflow-visible">
+                <div className="flex justify-end relative overflow-visible">
                   <span
                     ref={locationMeasureRef}
                     className="absolute -left-[9999px] top-0 whitespace-pre font-inter font-normal text-[15px] leading-[18px]"
@@ -1111,7 +1118,7 @@ export default function EditPortraitProfile({
                     {localLocation}
                   </span>
 
-                  <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation}><div className="flex items-center justify-end w-full">
+                  <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation} indicatorPlacement="trailing"><div className="flex items-center justify-end w-full">
                     <span className={`inline-flex items-center mr-[5px] shrink-0 ${secondaryTextClass} [&_path]:fill-current`}>
                       <LocationIcon className="w-[12px] h-[12px]" />
                     </span>
@@ -1145,7 +1152,7 @@ export default function EditPortraitProfile({
                   </div></PortfolioField>
                 </div>
 
-                <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail}>{!editable && publicEmailSlot !== undefined ? <div className={secondaryTextClass}>{publicEmailSlot}</div> : (<> <input
+                <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail} indicatorPlacement="trailing">{!editable && publicEmailSlot !== undefined ? <div className={secondaryTextClass}>{publicEmailSlot}</div> : (<> <input
                   value={localEmail}
                   placeholder={EMAIL_PLACEHOLDER}
                   readOnly={!editable}

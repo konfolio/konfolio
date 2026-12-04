@@ -1,5 +1,6 @@
 import type { LinkPickerValue } from "@/components/my-portfolios/LinkPicker"
 import type { ImageEdits } from "@/components/my-portfolios/EditImagePopover"
+import type { SharedPartner } from "@/components/my-portfolios/shared/sharedPartner"
 
 export type TemplateType = "square" | "portrait" | "shared"
 
@@ -39,6 +40,7 @@ export type BaseDraft = {
   thumbnail_url?: string | null
   showLocation?: boolean
   showEmail?: boolean
+  partner?: SharedPartner
 }
 
 export type SquareDraft = BaseDraft & {

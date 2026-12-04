@@ -1,7 +1,7 @@
 // components/my-portfolios/portrait/EditPortraitImageGrid.tsx
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import ImageIcon from "@/components/icons/ImageIcon"
 import SlidersIcon from "@/components/icons/SlidersIcon"
 import PencilIcon from "@/components/icons/PencilIcon"
@@ -51,6 +51,15 @@ const DEFAULT_EDITS: ImageEdits = {
   saturation: 50,
   temperature: 50,
 }
+
+// Laptop sizing (851px+): 4 columns × 2 rows of 274×345 cards with 15px gaps
+const FIT_QUERY = "(min-width: 851px)"
+const CARD_RATIO = (4 * 274) / (2 * 345) // grid width per px of grid height
+const ROW_GAP = 15
+const COL_GAPS = 45
+const MAX_GRID_W = 1182
+const MIN_GRID_W = 600
+const MAX_CARD_STRETCH = 1.5 // tallest card shape (height ÷ width) when filling extra height
 
 function makeDefaultCells(): Cell[] {
   return Array.from({ length: 8 }).map((_, i) => ({
@@ -160,6 +169,9 @@ export default function EditPortraitImageGrid({
   const [editingIdx, setEditingIdx] = useState<number | null>(null)
   const [editingValue, setEditingValue] = useState("")
   const editInputRef = useRef<HTMLInputElement | null>(null)
+
+  // Escape cancels; this stops the blur that follows from saving anyway
+  const skipBlurSaveRef = useRef(false)
 
   const lastSyncedPrevRef = useRef<string[]>([])
 
@@ -352,6 +364,58 @@ export default function EditPortraitImageGrid({
 
   const showPrevVendsSection = editable || localPrevVends.length > 0
 
+  /* ---------- fit the grid to the window height (851px+) ---------- */
+  const sectionRef = useRef<HTMLElement>(null)
+  const vendsRef = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState<{ width: number; cardHeight: number | null } | null>(null)
+
+  useLayoutEffect(() => {
+    const section = sectionRef.current
+    if (!section) return
+    const laptop = window.matchMedia(FIT_QUERY)
+
+    const measure = () => {
+      if (!laptop.matches) {
+        setFit(null)
+        return
+      }
+      // Space left below the header, minus padding and the previous vends row
+      const top = section.getBoundingClientRect().top + window.scrollY
+      const styles = getComputedStyle(section)
+      const padY = parseFloat(styles.paddingTop) + parseFloat(styles.paddingBottom)
+      const vendsH = vendsRef.current?.offsetHeight ?? 0
+      const gridH = window.innerHeight - top - padY - vendsH
+
+      const naturalWidth = (gridH - ROW_GAP) * CARD_RATIO + COL_GAPS
+      const width = Math.round(clamp(naturalWidth, MIN_GRID_W, MAX_GRID_W))
+
+      // Already at full width: stretch the cards taller to use the leftover height
+      let cardHeight: number | null = null
+      if (naturalWidth > MAX_GRID_W) {
+        const cardW = (MAX_GRID_W - COL_GAPS) / 4
+        cardHeight = Math.round(Math.min((gridH - ROW_GAP) / 2, cardW * MAX_CARD_STRETCH))
+      }
+
+      setFit((cur) => (cur && cur.width === width && cur.cardHeight === cardHeight ? cur : { width, cardHeight }))
+    }
+
+    measure()
+    // Re-measure when the window or anything on the page (like the header) changes size
+    const observer = new ResizeObserver(measure)
+    observer.observe(document.body)
+    window.addEventListener("resize", measure)
+    laptop.addEventListener("change", measure)
+
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", measure)
+      laptop.removeEventListener("change", measure)
+    }
+  }, [])
+
+  const fitStyle: React.CSSProperties | undefined = fit ? { maxWidth: fit.width } : undefined
+  const cardStyle: React.CSSProperties | undefined = fit?.cardHeight ? { height: fit.cardHeight } : undefined
+
   const cardShellClass = backgroundIsDark
     ? "border-0 bg-[rgba(165,165,165,0.068)] backdrop-blur-[7.58px]"
     : "border-0 min-[851px]:border min-[851px]:border-white bg-[rgba(165,165,165,0.068)] backdrop-blur-[7.58px]"
@@ -384,19 +448,10 @@ export default function EditPortraitImageGrid({
 
   return (
     <section
-      className="
-        mx-auto
-        flex
-        w-full
-        flex-col
-        items-center
-        justify-center
-        px-0
-        py-0
-        min-[851px]:py-[30px]
-      "
+      ref={sectionRef}
+      className="mx-auto flex w-full flex-col items-center justify-center px-0 py-0 min-[851px]:pb-6"
     >
-      <div className="w-full min-w-[600px] max-w-[1182px] max-[850px]:min-w-0">
+      <div className="w-full min-w-[600px] max-w-[1182px] max-[850px]:min-w-0" style={fitStyle}>
         <div className="grid w-full grid-cols-1 gap-0 overflow-visible min-[851px]:grid-cols-4 min-[851px]:gap-[15px]">
           {cells.map((cell, idx) => {
             const hasImage = Boolean(cell.src)
@@ -413,6 +468,7 @@ export default function EditPortraitImageGrid({
             return (
               <div
                 key={cell.id ?? String(idx)}
+                style={cardStyle}
                 className={`
                    group relative focus-within:z-[200]
                   aspect-[274/345]
@@ -560,20 +616,20 @@ export default function EditPortraitImageGrid({
       </div>
 
       {showPrevVendsSection ? (
-        <div className="hidden w-full flex-col items-center gap-[6px] px-2 pt-[20px] min-[851px]:flex">
+        <div ref={vendsRef} className="hidden w-full flex-col items-center gap-[6px] px-2 pt-[15px] min-[851px]:flex">
           <p className={`m-0 text-center font-inter text-[13px] font-normal leading-[16px] ${secondaryTextClass}`}>
             {previousVendsLabel}
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-[6px] gap-y-[4px]">
+          <div className="flex flex-wrap items-center justify-center gap-x-[12px] gap-y-[4px]">
             {parsedPrevVends.map((ev, i) => {
               const isEditing = editable && editingIdx === i
               const displayKey = `${ev.title}-${ev.year ?? ""}-${i}`
 
               return (
-                <div key={displayKey} className="group flex items-center gap-[6px]">
+                <div key={displayKey} className="group flex items-center gap-[12px]">
                   {i !== 0 ? (
-                    <span className={`font-inter text-[16px] font-normal leading-[19px] ${secondaryTextClass}`}>
+                    <span aria-hidden="true" className={`font-inter text-[16px] font-normal leading-[19px] ${secondaryTextClass}`}>
                       |
                     </span>
                   ) : null}
@@ -590,34 +646,31 @@ export default function EditPortraitImageGrid({
                         }
                         if (e.key === "Escape") {
                           e.preventDefault()
+                          skipBlurSaveRef.current = true
                           cancelEditVend()
                         }
                       }}
-                      className={`
-                        w-[240px]
-                        bg-transparent
-                        text-center
-                        font-inter
-                        text-[16px] font-normal leading-[19px]
-                        outline-none
-                        ${prevVendTextClass}
-                      `}
+                      onBlur={() => {
+                        if (skipBlurSaveRef.current) {
+                          skipBlurSaveRef.current = false
+                          return
+                        }
+                        saveEditVend()
+                      }}
+                      className={`w-[240px] bg-transparent text-center font-inter text-[16px] font-normal leading-[19px] outline-none ${prevVendTextClass}`}
                       aria-label="Edit previous vend"
                     />
                   ) : (
-                    <>
+                    <span className="relative flex items-baseline">
                       <button
                         type="button"
                         onClick={() => startEditVend(i)}
-                        className={["flex items-baseline gap-[6px]", editable ? "cursor-text" : "cursor-default"].join(
-                          " "
-                        )}
+                        className={["flex items-baseline gap-[6px]", editable ? "cursor-text" : "cursor-default"].join(" ")}
                         aria-label="Edit previous vend"
                       >
                         <span className={`font-inter text-[16px] font-normal leading-[19px] ${prevVendTextClass}`}>
                           {ev.title || ""}
                         </span>
-
                         {ev.year ? (
                           <span className={`font-inter text-[12px] font-normal italic leading-[140%] ${secondaryTextClass}`}>
                             {ev.year}
@@ -625,18 +678,9 @@ export default function EditPortraitImageGrid({
                         ) : null}
                       </button>
 
+                      {/* Hover controls float above the event, so they don't add space */}
                       {editable ? (
-                        <span
-                          className="
-                            ml-[4px]
-                            flex items-center gap-[6px]
-                            opacity-0
-                            pointer-events-none
-                            transition-opacity
-                            group-hover:opacity-100 group-hover:pointer-events-auto
-                            group-focus-within:opacity-100 group-focus-within:pointer-events-auto
-                          "
-                        >
+                        <span className="pointer-events-none absolute bottom-full left-1/2 z-10 flex -translate-x-1/2 items-center gap-[6px] pb-[4px] opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -648,7 +692,6 @@ export default function EditPortraitImageGrid({
                           >
                             <PencilIcon className="h-[16px] w-[16px]" />
                           </button>
-
                           <button
                             type="button"
                             onClick={(e) => {
@@ -662,7 +705,7 @@ export default function EditPortraitImageGrid({
                           </button>
                         </span>
                       ) : null}
-                    </>
+                    </span>
                   )}
                 </div>
               )
