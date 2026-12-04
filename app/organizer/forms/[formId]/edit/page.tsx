@@ -31,16 +31,8 @@ import {
   withDependents,
   type Field,
 } from "@/lib/formFieldPresets";
-
-function formatEventDate(dateStr: string) {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  if (!y || !m || !d) return dateStr;
-  return new Date(y, m - 1, d).toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
-}
+import EventCalendar from "@/components/forms/EventCalendar";
+import { formatEventDateRange } from "@/lib/eventDates";
 
 const reindex = (list: Field[]) => list.map((f, i) => (f.sortOrder === i ? f : { ...f, sortOrder: i }));
 
@@ -60,6 +52,10 @@ function withBackfills(raw: any[]): Field[] {
         (typeof next.label === "string" && next.label.trim().toLowerCase() === "your merchandise");
       if (isMerch && (!Array.isArray(next.options) || next.options.length === 0)) {
         next = { ...next, options: [...MERCH_COMMON_DEFAULTS] };
+      }
+      // Older forms saved merch as full width; let it follow the normal dropdown rule
+      if (isMerch && next.width === "full") {
+        next = { ...next, width: undefined };
       }
       return next;
     }),
@@ -306,7 +302,12 @@ export default function EditOrganizerFormPage() {
   const [description, setDescription] = useState("");
   const [editingDescription, setEditingDescription] = useState(false);
   const [eventDateStart, setEventDateStart] = useState("");
-  const [editingEventDate, setEditingEventDate] = useState(false);
+  const [eventDateEnd, setEventDateEnd] = useState("");
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurrenceText, setRecurrenceText] = useState("");
+  const [eventDateText, setEventDateText] = useState("");
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const dateRowRef = useRef<HTMLDivElement>(null);
   const [eventAddress, setEventAddress] = useState("");
   const [editingEventAddress, setEditingEventAddress] = useState(false);
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
@@ -343,7 +344,15 @@ export default function EditOrganizerFormPage() {
       setFormData(form);
       setTags(form.tags ?? []);
       setDescription(form.description ?? "");
+      const rec = Boolean(form.is_recurring ?? form.isRecurring);
+      const recText = form.recurrence_text ?? form.recurrenceText ?? "";
       setEventDateStart(form.event_date_start ?? "");
+      setEventDateEnd(form.event_date_end ?? "");
+      setIsRecurring(rec);
+      setRecurrenceText(recText);
+      setEventDateText(
+        rec ? recText : form.event_date_start ? formatEventDateRange(form.event_date_start, form.event_date_end) : "",
+      );
       setEventAddress(form.event_address ?? "");
       setCoverImageUrl(form.cover_image_url ?? null);
 
@@ -377,6 +386,60 @@ export default function EditOrganizerFormPage() {
       setSaving(false);
     }
   };
+
+  /** Typed text becomes recurring text; empty clears the date */
+  const commitDateText = () => {
+    const text = eventDateText.trim();
+    const savedText = isRecurring
+      ? recurrenceText
+      : eventDateStart
+        ? formatEventDateRange(eventDateStart, eventDateEnd)
+        : "";
+    if (text === savedText) return;
+
+    if (!text) {
+      setIsRecurring(false);
+      setRecurrenceText("");
+      setEventDateStart("");
+      setEventDateEnd("");
+      setEventDateText("");
+      saveFormMeta({ is_recurring: false, recurrence_text: "", event_date_start: null, event_date_end: null });
+      return;
+    }
+
+    setIsRecurring(true);
+    setRecurrenceText(text);
+    setEventDateText(text);
+    saveFormMeta({ is_recurring: true, recurrence_text: text });
+  };
+
+  /** Calendar picks replace any typed text */
+  const pickDates = (start: string, end: string, complete: boolean) => {
+    setEventDateStart(start);
+    setEventDateEnd(end);
+    setIsRecurring(false);
+    setRecurrenceText("");
+    setEventDateText(formatEventDateRange(start, end));
+    saveFormMeta({ event_date_start: start, event_date_end: end, is_recurring: false, recurrence_text: "" });
+    if (complete) setCalendarOpen(false);
+  };
+
+  // Close the calendar on outside click or Escape
+  useEffect(() => {
+    if (!calendarOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!dateRowRef.current?.contains(e.target as Node)) setCalendarOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCalendarOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [calendarOpen]);
 
   const syncHistory = () => {
   setCanUndo(history.current.past.length > 0);
@@ -679,6 +742,9 @@ export default function EditOrganizerFormPage() {
           tags,
           description,
           event_date_start: eventDateStart || null,
+          event_date_end: eventDateEnd || null,
+          is_recurring: isRecurring,
+          recurrence_text: recurrenceText,
           event_address: eventAddress,
           cover_image_url: coverImageUrl,
         });
@@ -786,9 +852,10 @@ export default function EditOrganizerFormPage() {
       );
     };
 
-  type Node = { key: string; afterId: string; el: ReactNode };
+  type RenderNode = { key: string; afterId: string; el: ReactNode };
 
-  const blockNodes = (list: Field[]): Node[] =>
+
+  const blockNodes = (list: Field[]): RenderNode[] =>
     toBlocks(list).map((b) => ({
       key: b.items[0].id,
       afterId: b.items[b.items.length - 1].id,
@@ -796,7 +863,7 @@ export default function EditOrganizerFormPage() {
     }));
 
   /** Nodes with an insert line between each pair */
-  const withGaps = (nodes: Node[], gapClass: string, keepCondition: boolean) =>
+  const withGaps = (nodes: RenderNode[], gapClass: string, keepCondition: boolean) =>
     nodes.map((n, i) => (
       <Fragment key={n.key}>
         {n.el}
@@ -806,7 +873,7 @@ export default function EditOrganizerFormPage() {
       </Fragment>
     ));
 
-  const topNodes: Node[] = runsBy(pageFields, conditionKey).flatMap((run) => {
+  const topNodes: RenderNode[] = runsBy(pageFields, conditionKey).flatMap((run) => {
     if (run.key === "always") return blockNodes(run.items);
     const cond = run.items[0].conditional!;
     const last = run.items[run.items.length - 1];
@@ -988,28 +1055,37 @@ export default function EditOrganizerFormPage() {
                   {formData?.title ?? "Untitled Form"}
                 </h1>
 
-                <div className="flex items-center gap-[8px] text-[14px] text-[#262626]">
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="#A5A5A5" strokeWidth="1.2" />
-                    <path d="M5 2v2M11 2v2M2 7h12" stroke="#A5A5A5" strokeWidth="1.2" strokeLinecap="round" />
-                  </svg>
-                  {editingEventDate ? (
-                    <input
-                      type="date"
-                      autoFocus
-                      value={eventDateStart}
-                      onChange={(e) => setEventDateStart(e.target.value)}
-                      onBlur={() => {
-                        setEditingEventDate(false);
-                        saveFormMeta({ event_date_start: eventDateStart });
-                        setFormData((prev: any) => (prev ? { ...prev, event_date_start: eventDateStart } : prev));
-                      }}
-                      className="rounded-[8px] border border-[#E9E9E9] bg-white px-[8px] py-[2px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
-                    />
-                  ) : (
-                    <button type="button" onClick={() => setEditingEventDate(true)} className="text-left hover:text-[#A5A5A5]">
-                      {formData?.event_date_start ? formatEventDate(formData.event_date_start) : "Event Date"}
-                    </button>
+                <div ref={dateRowRef} className="relative flex items-center gap-[8px] text-[14px] text-[#262626]">
+                  <button
+                    type="button"
+                    aria-label="Pick event dates"
+                    aria-expanded={calendarOpen}
+                    onClick={() => setCalendarOpen((v) => !v)}
+                    className="flex shrink-0 cursor-pointer items-center text-[#A5A5A5] transition-colors hover:text-[#262626]"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                      <path d="M5 2v2M11 2v2M2 7h12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+                    </svg>
+                  </button>
+
+                  <input
+                    type="text"
+                    aria-label="Event date"
+                    value={eventDateText}
+                    onChange={(e) => setEventDateText(e.target.value)}
+                    onBlur={commitDateText}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    placeholder="Event Date"
+                    className="w-full max-w-[420px] rounded-[8px] border border-transparent bg-transparent px-[6px] py-[2px] text-[14px] text-[#262626] outline-none transition-colors placeholder:text-[#A5A5A5] hover:border-[#E9E9E9] focus:border-[#C0BDB4] focus:bg-white"
+                  />
+
+                  {calendarOpen && (
+                    <div className="absolute left-0 top-full z-40 mt-[8px]">
+                      <EventCalendar start={eventDateStart} end={eventDateEnd} onChange={pickDates} />
+                    </div>
                   )}
                 </div>
 
