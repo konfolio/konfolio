@@ -55,6 +55,8 @@ type Props = {
   bannerIsDark?: boolean
 }
 
+const addLinkIconClass = "text-[#A5A5A5]"
+
 const EMPTY: LinkPickerValue = {
   activeKeys: [],
   linksByKey: {
@@ -92,7 +94,6 @@ export default function LinkPicker({
 
   const selectedIconClass = bannerIsDark ? "text-white" : "text-[#262626]"
   const activeIconClass = "text-[#A5A5A5]"
-  const addLinkIconClass = bannerIsDark ? "text-white" : "text-[#A5A5A5]"
 
   const linkOptions: LinkOption[] = useMemo(
     () => [
@@ -195,7 +196,7 @@ export default function LinkPicker({
   )
 
   return (
-    <div className="relative inline-flex items-center gap-[10px] overflow-visible" ref={wrapRef}>
+    <div className="relative flex items-center gap-[15px] overflow-visible" ref={wrapRef}>
       {/* Selected icons */}
       {state.activeKeys.map((k) => {
         const opt = linkOptions.find((o) => o.key === k)
@@ -209,9 +210,10 @@ export default function LinkPicker({
               type="button"
               aria-label={`Edit ${opt.label} link`}
               className={`
-                w-[18px] h-[18px]
+                w-[22px] h-[22px]
                 flex items-center justify-center
                 transition-colors
+                [&_path]:fill-current [&_path]:stroke-current
                 ${isActive ? activeIconClass : selectedIconClass}
               `}
               onClick={(e) => {
@@ -223,7 +225,7 @@ export default function LinkPicker({
             >
               <opt.Icon
                 className={`
-                  w-[24px] h-[24px] cursor-pointer
+                  w-[22px] h-[22px] cursor-pointer
                   ${isActive ? activeIconClass : selectedIconClass}
                 `}
               />
@@ -272,13 +274,15 @@ export default function LinkPicker({
             w-[18px] h-[18px]
             flex items-center justify-center
             cursor-pointer
+            opacity-40 transition-opacity
+            hover:opacity-100 focus-visible:opacity-100
             ${addLinkIconClass}
             [&_path]:!fill-none
             [&_path]:!stroke-current
           `}
           aria-label="Add link"
         >
-          <LinkIcon className="w-[18px] h-[18px]" />
+          <LinkIcon className="w-[18px] h-[18px] text-[#A5A5A5]" />
         </button>
       ) : null}
 
