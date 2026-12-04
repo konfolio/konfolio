@@ -19,7 +19,7 @@ import BlueskyIcon from "@/components/icons/BlueskyIcon"
 import { PortfolioField, PreviousVend } from "@/components/my-portfolios/PortfolioEditingIndicators"
 import LinkPicker, { type LinkPickerValue } from "@/components/my-portfolios/LinkPicker"
 import MerchTagPicker from "@/components/my-portfolios/MerchTagPicker"
-import SharedEditToolbar from "@/components/my-portfolios/editor/shared/SharedEditToolbar"
+import SharedEditToolbar from "@/components/my-portfolios/shared/SharedEditToolbar"
 import { parseEventLine } from "@/lib/previousVends"
 
 type Props = {
@@ -79,6 +79,15 @@ type Props = {
   onOpenPreview?: () => void
 
   onSocialLinkClick?: (link: { key?: string; label?: string; url?: string }) => void
+
+  /** "half" sits beside a second profile (shared template) */
+  layout?: "full" | "half"
+  /** Only one profile should render the edit toolbar */
+  showToolbar?: boolean
+  /** Laptop back arrow (full layout only) */
+  showBack?: boolean
+  /** Screen-reader label, e.g. "Person 1" */
+  personLabel?: string
 }
 
 const BUSINESS_PLACEHOLDER = "Business Name"
@@ -230,8 +239,15 @@ export default function EditSharedProfile({
   onPublish,
   onOpenPreview,
   onSocialLinkClick,
+
+  layout = "full",
+  showToolbar = true,
+  showBack = true,
+  personLabel,
+
 }: Props) {
   const panelId = useId()
+  const half = layout === "half"
 
   /* ---------- navigation ---------- */
   const handleBack = () => {
@@ -448,6 +464,7 @@ export default function EditSharedProfile({
 
       {/* ================= Mobile / tablet (base) ================= */}
       <section
+        aria-label={personLabel}
         className={`flex w-full flex-col gap-[25px] px-5 pt-5 lg:hidden ${isExpanded ? "pb-[30px]" : "pb-5"}`}
         style={{ backgroundColor: localBanner }}
       >
@@ -606,10 +623,15 @@ export default function EditSharedProfile({
 
       {/* ================= Laptop+ ================= */}
       <header
-        className="relative hidden w-full justify-center px-6 py-5 lg:flex min-[1190px]:px-0"
-        style={{ backgroundColor: localBanner }}
+        aria-label={personLabel}
+        className={
+          half
+            ? "relative hidden w-full lg:flex"
+            : "relative hidden w-full justify-center px-6 py-5 lg:flex min-[1190px]:px-0"
+        }
+        style={half ? undefined : { backgroundColor: localBanner }}
       >
-        {editable ? (
+        {editable && showBack && !half ? (
           <button
             type="button"
             aria-label="Back"
@@ -623,7 +645,7 @@ export default function EditSharedProfile({
           </button>
         ) : null}
 
-        <div className="flex w-full max-w-[1141px] items-start gap-5">
+        <div className={`flex w-full items-start gap-5 ${half ? "" : "max-w-[1141px]"}`}>
           <ProfileThumb
             src={localImgUrl}
             editable={editable}
@@ -644,22 +666,31 @@ export default function EditSharedProfile({
 
           {/* Left: business name / links / merch */}
           <div className="flex min-h-[100px] min-w-0 flex-1 flex-col items-start justify-between gap-[10px]">
-            <PortfolioField label="business name" editable={editable} isDark={bannerIsDark} indicatorPlacement="inline">
-              <input
-                {...field(localBusiness, BUSINESS_PLACEHOLDER, setLocalBusiness, onChangeBusinessName)}
-                className={`w-full bg-transparent font-inter text-[22px] font-normal leading-[27px] outline-none ${toneFor(localBusiness, BUSINESS_PLACEHOLDER)} ${tone.placeholder}`}
-              />
-            </PortfolioField>
+            {/* Half layout: leave room for the name/location/email corner */}
+            <div className={`flex w-full flex-col items-start gap-[10px] ${half ? "pr-[210px]" : ""}`}>
+              <PortfolioField label="business name" editable={editable} isDark={bannerIsDark} indicatorPlacement="inline">
+                <input
+                  {...field(localBusiness, BUSINESS_PLACEHOLDER, setLocalBusiness, onChangeBusinessName)}
+                  className={`w-full bg-transparent font-inter text-[22px] font-normal leading-[27px] outline-none ${toneFor(localBusiness, BUSINESS_PLACEHOLDER)} ${tone.placeholder}`}
+                />
+              </PortfolioField>
 
             {editable ? (
-              showAddLink ? (
-                <div className={`${tone.icon} [&_svg]:text-current [&_button]:text-current`}>
-                  <LinkPicker onAddLinkClick={onAddLinkClick} value={linksValue} onChange={onChangeLinks} />
-                </div>
-              ) : null
+              <div className={`w-full ${merchPickerClass}`}>
+                <MerchTagPicker
+                  singleLine
+                  maxTags={MAX_TAGS}
+                  onMerchClick={onMerchClick}
+                  layout="inlineLeft"
+                  value={merchTags}
+                  onChange={onChangeMerchTags}
+                  isDarkBanner={bannerIsDark}
+                />
+              </div>
             ) : (
-              publishedLinks("gap-[10px]", "h-[24px] w-[24px]")
+              publishedTags("gap-[10px]")
             )}
+            </div>
 
             {editable ? (
               <div className={merchPickerClass}>
@@ -678,8 +709,14 @@ export default function EditSharedProfile({
           </div>
 
           {/* Right: name / location / email */}
-          <div className="flex w-[260px] shrink-0 flex-col items-end">
-            <PortfolioField label="your name" editable={editable} isDark={bannerIsDark}>
+          <div
+            className={
+              half
+                ? "absolute right-0 top-0 flex flex-col items-end"
+                : "flex shrink-0 flex-col items-end"
+            }
+          >
+            <PortfolioField label="your name" editable={editable} isDark={bannerIsDark} indicatorPlacement="trailing">
               <input
                 {...field(localName, NAME_PLACEHOLDER, setLocalName, onChangeDisplayName)}
                 className={`w-full bg-transparent text-right font-inter text-[15px] font-normal leading-[140%] outline-none ${tone.primary} ${tone.placeholder}`}
@@ -694,7 +731,7 @@ export default function EditSharedProfile({
               >
                 {localLocation}
               </span>
-              <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation}>
+              <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation} indicatorPlacement="trailing">
                 <div className="flex w-full items-center justify-end">
                   <span className={`mr-[5px] inline-flex shrink-0 items-center ${tone.secondary} [&_path]:fill-current`}>
                     <LocationIcon className="h-[12px] w-[12px]" />
@@ -702,13 +739,13 @@ export default function EditSharedProfile({
                   <input
                     {...field(localLocation, LOCATION_PLACEHOLDER, setLocalLocation, onChangeLocationText)}
                     style={{ width: `${locationPxWidth}px` }}
-                    className={`max-w-[238px] bg-transparent text-right font-inter text-[15px] font-normal leading-[140%] outline-none ${tone.secondary} ${tone.placeholder}`}
+                    className={`${half ? "max-w-[180px]" : "max-w-[238px]"} bg-transparent text-right font-inter text-[15px] font-normal leading-[140%] outline-none ${tone.secondary} ${tone.placeholder}`}
                   />
                 </div>
               </PortfolioField>
             </div>
 
-            <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail}>
+            <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail} indicatorPlacement="trailing">
               {!editable && publicEmailSlot !== undefined ? (
                 <div className={tone.secondary}>{publicEmailSlot}</div>
               ) : (
@@ -723,7 +760,7 @@ export default function EditSharedProfile({
       </header>
 
       {/* ================= Edit toolbar (all sizes) ================= */}
-      {editable ? (
+      {editable && showToolbar ? (
         <SharedEditToolbar
           publishLabel={publishLabel}
           onPublish={onPublish}

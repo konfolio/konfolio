@@ -650,7 +650,7 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
       style={{ backgroundColor: draft.backgroundColor }}
     >
       <div className="w-full px-0 py-0">
-        <div className="mx-auto w-full max-w-[1512px]">
+        <div className="mx-auto w-full">
           {readOnly ? (
             <div className="flex w-full flex-col items-center justify-center gap-[20px]">
               <EditPortraitProfile
@@ -663,7 +663,7 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
                 {...profileProps}
               />
 
-              <div className="w-full px-0 min-[851px]:px-[16px] min-[851px]:sm:px-6 min-[851px]:md:px-10 min-[851px]:lg:px-[80px] min-[851px]:xl:px-[120px]">
+              <div className="w-full px-0 min-[851px]:px-6 min-[1200px]:px-0">
                 <EditPortraitImageGrid
                   editable={false}
                   backgroundIsDark={backgroundIsDark}
@@ -731,7 +731,7 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
                 {...profileProps}
               />
 
-              <div className="w-full px-[16px] sm:px-6 md:px-10 lg:px-[80px] xl:px-[120px]">
+              <div className="w-full px-[16px] sm:px-6 min-[1200px]:px-0">
                 <EditPortraitImageGrid
                   editable={true}
                   backgroundIsDark={backgroundIsDark}
