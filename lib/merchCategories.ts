@@ -32,6 +32,7 @@ export const MERCH_ROWS: MerchRow[] = [
   { type: "item", group: "SMALL ACCESSORY", label: "Acrylic Pin" },
   { type: "item", group: "SMALL ACCESSORY", label: "Button" },
   { type: "item", group: "SMALL ACCESSORY", label: "Enamel Pin" },
+  { type: "item", group: "SMALL ACCESSORY", label: "Lanyard" },
   { type: "item", group: "SMALL ACCESSORY", label: "Phone Strap" },
   { type: "item", group: "SMALL ACCESSORY", label: "Photocard Holder" },
   { type: "item", group: "SMALL ACCESSORY", label: "Wooden Pin" },

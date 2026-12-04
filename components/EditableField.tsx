@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import ExportIcon from "@/components/icons/ExportIcon";
 import {
   Calendar,
   Check,
@@ -11,16 +12,11 @@ import {
   Link as LinkIcon,
   Trash2,
 } from "lucide-react";
-import {
-  DEFAULT_WORD_LIMIT,
-  MEDIA_TYPE,
-  isImageUrl,
-  isKonfolioLinkField,
-  isMerchandiseField,
-} from "@/components/FieldRenderer";
+import { DEFAULT_WORD_LIMIT, FILE_TYPES, MEDIA_TYPE, fileTypeLabels, isImageUrl, isKonfolioLinkField, isMerchandiseField } from "@/components/FieldRenderer";
 import { RichTextInput, normalizeUrl, readEditor } from "@/components/forms/RichText";
 import { AddFieldMenu, FieldActionsMenu, type AddChoice } from "@/components/forms/FieldMenus";
 import { OPTION_TYPES, isQuestionType, normalizeType, type Field } from "@/lib/formFieldPresets";
+import { MERCH_COMMON_DEFAULTS, MERCH_ROWS } from "@/lib/merchCategories";
 
 export type { Field };
 
@@ -52,9 +48,8 @@ function OptionMark({ type, faded = false }: { type: "radio" | "checkbox"; faded
   return (
     <span
       aria-hidden="true"
-      className={`h-[16px] w-[16px] shrink-0 border ${type === "radio" ? "rounded-full" : "rounded-[3px]"} ${
-        faded ? "border-[#D3D3D3]" : "border-[#262626]"
-      }`}
+      className={`h-[16px] w-[16px] shrink-0 border ${type === "radio" ? "rounded-full" : "rounded-[3px]"} ${faded ? "border-[#D3D3D3]" : "border-[#262626]"
+        }`}
     />
   );
 }
@@ -97,9 +92,8 @@ function OptionList({
                 type="button"
                 onClick={() => onFollowUp(opt)}
                 disabled={!opt.trim()}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-[5px] font-inter text-[12px] text-[#A5A5A5] transition-[color,opacity] hover:text-[#262626] disabled:hidden ${
-                  count ? "" : "opacity-0 focus-visible:opacity-100 group-hover/opt:opacity-100"
-                }`}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-[5px] font-inter text-[12px] text-[#A5A5A5] transition-[color,opacity] hover:text-[#262626] disabled:hidden ${count ? "" : "opacity-0 focus-visible:opacity-100 group-hover/opt:opacity-100"
+                  }`}
               >
                 <CornerDownRight aria-hidden="true" className="h-[14px] w-[14px]" strokeWidth={1.5} />
                 {count ? `${count} follow-up${count > 1 ? "s" : ""}` : "Add follow-up"}
@@ -164,9 +158,8 @@ function RequiredToggle({ checked, onChange }: { checked: boolean; onChange: (va
       />
       <span
         aria-hidden="true"
-        className={`flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#262626]/30 ${
-          checked ? "border-[#262626] bg-[#262626]" : "border-[#A5A5A5] bg-white"
-        }`}
+        className={`flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#262626]/30 ${checked ? "border-[#262626] bg-[#262626]" : "border-[#A5A5A5] bg-white"
+          }`}
       >
         {checked && <Check className="h-[12px] w-[12px] text-white" strokeWidth={2.5} />}
       </span>
@@ -242,9 +235,8 @@ function MediaEditor({
       <label
         htmlFor={inputId}
         {...dropProps}
-        className={`flex h-[140px] w-full cursor-pointer flex-col items-center justify-center gap-[8px] rounded-[15px] border border-dashed text-center font-inter text-[14px] leading-[140%] text-[#A5A5A5] transition-colors ${
-          dragOver ? "border-[#262626] bg-black/10" : "border-[#A5A5A5] bg-transparent hover:border-[#262626] hover:bg-black/5"
-        }`}
+        className={`flex h-[140px] w-full cursor-pointer flex-col items-center justify-center gap-[8px] rounded-[15px] border border-dashed text-center font-inter text-[14px] leading-[140%] text-[#A5A5A5] transition-colors ${dragOver ? "border-[#262626] bg-black/10" : "border-[#A5A5A5] bg-transparent hover:border-[#262626] hover:bg-black/5"
+          }`}
       >
         <ImageIcon aria-hidden="true" className="h-10 w-10" strokeWidth={1.25} />
         <span>
@@ -270,9 +262,8 @@ function MediaEditor({
         <img src={url} alt="" className={`block h-auto w-full rounded-[15px] ${dragOver ? "opacity-60" : ""}`} />
       ) : (
         <div
-          className={`flex items-center gap-[12px] rounded-[15px] border bg-white px-[20px] py-[16px] font-inter text-[15px] text-[#262626] ${
-            dragOver ? "border-[#262626]" : "border-[#E5E5E5]"
-          }`}
+          className={`flex items-center gap-[12px] rounded-[15px] border bg-white px-[20px] py-[16px] font-inter text-[15px] text-[#262626] ${dragOver ? "border-[#262626]" : "border-[#E5E5E5]"
+            }`}
         >
           <FileText aria-hidden="true" className="h-6 w-6 shrink-0 text-[#A5A5A5]" strokeWidth={1.25} />
           <span className="truncate">{name || "Attached file"}</span>
@@ -415,9 +406,8 @@ function BodyTextEditor({
           placeholder="As the wise once said…"
           ariaLabel="Body text"
           onLinkClick={(a) => setLink({ mode: "view", anchor: a })}
-          className={`min-h-[24px] w-full font-inter leading-[140%] text-[#262626] ${
-            heading ? "text-[20px]" : "text-[15px]"
-          }`}
+          className={`min-h-[24px] w-full font-inter leading-[140%] text-[#262626] ${heading ? "text-[20px]" : "text-[15px]"
+            }`}
         />
       </div>
 
@@ -532,6 +522,101 @@ function BodyTextEditor({
   );
 }
 
+/** "Accepts: …" menu under Import File */
+function FileTypeMenu({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const labels = fileTypeLabels(value);
+  const summary = !labels.length
+    ? "Any file"
+    : labels.length > 2
+      ? `${labels.slice(0, 2).join(", ")} +${labels.length - 2}`
+      : labels.join(", ");
+
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
+
+  const item = (key: string, label: string, checked: boolean, onClick: () => void) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={checked}
+      onClick={onClick}
+      className="flex w-full cursor-pointer items-center gap-[12px] px-[15px] py-[6px] text-left font-inter text-[15px] leading-[140%] text-[#262626] transition-colors hover:bg-black/[0.03]"
+    >
+      <span className="flex w-[15px] shrink-0 justify-center">
+        {checked && <Check aria-hidden="true" className="h-[15px] w-[15px]" strokeWidth={1.5} />}
+      </span>
+      {label}
+    </button>
+  );
+
+  return (
+    <div ref={ref} className="relative flex justify-end">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex cursor-pointer items-center gap-[4px] font-inter text-[12px] text-[#A5A5A5] transition-colors hover:text-[#262626]"
+      >
+        Accepts: {summary}
+        <ChevronDown aria-hidden="true" className={`h-[14px] w-[14px] transition-transform ${open ? "rotate-180" : ""}`} strokeWidth={1.5} />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-40 mt-[6px] max-h-[70vh] w-[240px] overflow-y-auto rounded-[15px] bg-white py-[10px] shadow-[2px_4px_25px_rgba(0,0,0,0.12)]"
+        >
+          {item("any", "Allow any file", value.length === 0, () => onChange([]))}
+          <div role="separator" className="mx-[15px] my-[6px] border-t border-[#E5E5E5]" />
+          {FILE_TYPES.map((t) => item(t.id, t.label, value.includes(t.id), () => toggle(t.id)))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Read-only preview of the built-in merch tags */
+function MerchCategoryList() {
+  return (
+    <ul className="m-0 max-h-[260px] list-none overflow-y-auto rounded-[15px] border border-[#E5E5E5] bg-white p-0 py-[10px]">
+      {MERCH_ROWS.map((row, i) =>
+        row.type === "header" ? (
+          <li
+            key={`h-${row.label}`}
+            className={`px-[15px] pb-[4px] font-inter text-[12px] text-[#A5A5A5] ${i ? "pt-[10px]" : ""}`}
+          >
+            {row.label}
+          </li>
+        ) : (
+          <li key={`${row.group}-${row.label}`} className="px-[15px] py-[4px] font-inter text-[14px] text-[#262626]">
+            {row.label}
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
 export default function EditableField({
   field,
   canMoveLeft,
@@ -547,7 +632,7 @@ export default function EditableField({
   onUploadMedia,
 }: Props) {
 
-  const [commonTagsOpen, setCommonTagsOpen] = useState(false);
+  const [builtInTagsOpen, setBuiltInTagsOpen] = useState(false);
   const type = field.type === MEDIA_TYPE ? MEDIA_TYPE : normalizeType(field.type);
   const options = field.options ?? [];
   const question = type !== MEDIA_TYPE && isQuestionType(type);
@@ -559,6 +644,12 @@ export default function EditableField({
   const setOption = (i: number, value: string) => setOptions(options.map((o, j) => (j === i ? value : o)));
   const removeOption = (i: number) => setOptions(options.filter((_, j) => j !== i));
   const addOption = () => setOptions([...options, `Option ${options.length + 1}`]);
+
+  // Merch: built-in defaults stay locked; only organizer-added options are editable
+  const isMerchDefault = (o: string) => (MERCH_COMMON_DEFAULTS as readonly string[]).includes(o);
+  const merchDefaults = options.filter(isMerchDefault);
+  const merchCustom = options.filter((o) => !isMerchDefault(o));
+  const setMerchCustom = (next: string[]) => setOptions([...merchDefaults, ...next]);
 
   const changeType = (next: string) => {
     const updates: Partial<Field> = { type: next };
@@ -580,6 +671,20 @@ export default function EditableField({
     />
   );
 
+  /** Sits on the right of the "Required" row */
+  const footerExtra =
+    type === "long_text" ? (
+      <label className="flex cursor-text items-center gap-[6px] font-inter text-[12px] text-[#A5A5A5]">
+        <WordLimitInput
+          value={field.wordLimit ?? DEFAULT_WORD_LIMIT}
+          onChange={(wordLimit) => onChange({ wordLimit })}
+        />
+        word limit
+      </label>
+    ) : type === "file" ? (
+      <FileTypeMenu value={field.acceptTypes ?? []} onChange={(acceptTypes) => onChange({ acceptTypes })} />
+    ) : null;
+
   const renderBody = () => {
     switch (type) {
       case "short_text": {
@@ -593,18 +698,7 @@ export default function EditableField({
       }
 
       case "long_text":
-        return (
-          <>
-            <div className="h-[120px] w-full rounded-[8px] border border-[#A5A5A5]/50 bg-white" />
-            <label className="mt-[8px] flex cursor-text items-center justify-end gap-[6px] font-inter text-[12px] text-[#A5A5A5]">
-              <WordLimitInput
-                value={field.wordLimit ?? DEFAULT_WORD_LIMIT}
-                onChange={(wordLimit) => onChange({ wordLimit })}
-              />
-              word limit
-            </label>
-          </>
-        );
+        return <div className="h-[120px] w-full rounded-[8px] border border-[#A5A5A5]/50 bg-white" />;
 
       case "date":
         return (
@@ -635,34 +729,29 @@ export default function EditableField({
               <ChevronDown aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
             </div>
             {isMerchandiseField(field) ? (
-              <div className="mt-[8px] flex max-w-[450px] flex-col gap-[6px]">
+              <div className="mt-[8px] flex max-w-[450px] flex-col gap-[8px]">
                 <button
                   type="button"
-                  aria-expanded={commonTagsOpen}
-                  onClick={() => setCommonTagsOpen((v) => !v)}
-                  className={`flex cursor-pointer items-center justify-between ${OPTION_TEXT}`}
+                  aria-expanded={builtInTagsOpen}
+                  onClick={() => setBuiltInTagsOpen((v) => !v)}
+                  className={`flex cursor-pointer items-center justify-between rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-[#262626]/30 ${OPTION_TEXT}`}
                 >
-                  Common Tags
+                  Built-in Tags
                   <ChevronDown
                     aria-hidden="true"
-                    className={`h-4 w-4 transition-transform ${commonTagsOpen ? "rotate-180" : ""}`}
+                    className={`h-4 w-4 transition-transform ${builtInTagsOpen ? "rotate-180" : ""}`}
                     strokeWidth={1.5}
                   />
                 </button>
-                {commonTagsOpen ? (
-                  <OptionList options={options} onSet={setOption} onRemove={removeOption} onAdd={addOption} />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCommonTagsOpen(true);
-                      addOption();
-                    }}
-                    className={`cursor-pointer text-left ${GHOST}`}
-                  >
-                    + Add Option
-                  </button>
-                )}
+
+                {builtInTagsOpen && <MerchCategoryList />}
+
+                <OptionList
+                  options={merchCustom}
+                  onSet={(i, v) => setMerchCustom(merchCustom.map((o, j) => (j === i ? v : o)))}
+                  onRemove={(i) => setMerchCustom(merchCustom.filter((_, j) => j !== i))}
+                  onAdd={() => setMerchCustom([...merchCustom, `Option ${merchCustom.length + 1}`])}
+                />
               </div>
             ) : (
               // dropdown, non-merch branch
@@ -676,21 +765,13 @@ export default function EditableField({
       case "image":
       case "file":
         return (
-          <div className="flex h-[140px] w-full flex-col items-center justify-center gap-[8px] rounded-[15px] border border-[#E5E5E5] bg-white text-center font-inter text-[14px] leading-[140%] text-[#A5A5A5]">
-            {type === "image" ? (
-              <ImageIcon aria-hidden="true" className="h-10 w-10" strokeWidth={1.25} />
-            ) : (
-              <FileText aria-hidden="true" className="h-10 w-10" strokeWidth={1.25} />
-            )}
-            <span>
-              Drop {type} here or
-              <br />
-              click to open files
-            </span>
+          <div className="flex h-[140px] w-full flex-col items-center justify-center gap-[8px] rounded-[15px] border border-dashed border-[#A5A5A5] bg-white text-center font-inter text-[14px] leading-[140%] text-[#A5A5A5]">
+            <ExportIcon width={40} height={40} className="h-10 w-10 shrink-0" />
+            <span>Applicants upload {type === "image" ? "an image" : "a file"} here</span>
           </div>
         );
 
-        case MEDIA_TYPE:
+      case MEDIA_TYPE:
         return (
           <div className="relative">
             <MediaEditor url={field.placeholder} name={field.label} onUpload={onUploadMedia} onChange={onChange} />
@@ -759,8 +840,9 @@ export default function EditableField({
       {renderBody()}
 
       {question && (
-        <div className={`mt-[12px] ${REVEAL}`}>
+        <div className={`mt-[12px] flex items-center justify-between gap-[12px] ${REVEAL}`}>
           <RequiredToggle checked={Boolean(field.required)} onChange={(required) => onChange({ required })} />
+          {footerExtra}
         </div>
       )}
 

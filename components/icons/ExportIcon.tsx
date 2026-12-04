@@ -1,4 +1,3 @@
-// components/icons/ExportIcon.tsx
 import type { SVGProps } from "react"
 
 export default function ExportIcon(props: SVGProps<SVGSVGElement>) {

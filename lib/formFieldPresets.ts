@@ -18,6 +18,8 @@ export type Field = {
   wordLimit?: number;
   /** Body text style */
   textStyle?: "heading" | "body";
+  /** Import File: allowed type ids; empty/unset = any file */
+  acceptTypes?: string[];
 };
 
 export const OPTION_TYPES = new Set(["radio", "checkbox", "dropdown"]);

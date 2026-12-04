@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import MerchTagsField from "@/components/fields/MerchTagsField";
 import KonfolioLinkPreview from "@/components/forms/KonfolioLinkPreview";
 import { RichText } from "@/components/forms/RichText";
+import ExportIcon from "@/components/icons/ExportIcon";
 
 export type Field = {
   id: string;
@@ -23,6 +24,8 @@ export type Field = {
   group?: string;
   /** Long response limit */
   wordLimit?: number;
+  /** Import File: allowed type ids; empty/unset = any file */
+  acceptTypes?: string[];
 };
 
 export const DEFAULT_WORD_LIMIT = 300;
@@ -60,7 +63,6 @@ export function isKonfolioLinkField(field: Field) {
 /** Whether the field spans both columns on desktop */
 export function isFullWidth(field: Field) {
   if (field.width) return field.width === "full";
-  if (isMerchandiseField(field)) return true;
   return FULL_WIDTH_TYPES.has(field.type);
 }
 
@@ -77,6 +79,37 @@ function clampWords(text: string, limit: number) {
   }
   return text;
 }
+
+export const FILE_TYPES = [
+  { id: "png", label: "PNG", accept: ".png,image/png" },
+  { id: "jpg", label: "JPG", accept: ".jpg,.jpeg,image/jpeg" },
+  { id: "gif", label: "GIF", accept: ".gif,image/gif" },
+  { id: "svg", label: "SVG", accept: ".svg,image/svg+xml" },
+  { id: "webp", label: "WEBP", accept: ".webp,image/webp" },
+  { id: "pdf", label: "PDF", accept: ".pdf,application/pdf" },
+  { id: "pptx", label: "PPTX", accept: ".ppt,.pptx" },
+  { id: "mp4", label: "MP4", accept: ".mp4,video/mp4" },
+  { id: "mov", label: "MOV", accept: ".mov,video/quicktime" },
+  { id: "mp3", label: "MP3", accept: ".mp3,audio/mpeg" },
+  { id: "wav", label: "WAV", accept: ".wav,audio/wav" },
+  { id: "zip", label: "ZIP", accept: ".zip,application/zip" },
+] as const;
+
+export const fileTypeLabels = (ids?: string[]) =>
+  FILE_TYPES.filter((t) => ids?.includes(t.id)).map((t) => t.label);
+
+const acceptAttr = (ids?: string[]) =>
+  ids?.length ? FILE_TYPES.filter((t) => ids.includes(t.id)).map((t) => t.accept).join(",") : undefined;
+
+/** Same rules the browser uses for `accept` */
+const matchesAccept = (file: File, accept?: string) =>
+  !accept ||
+  accept.split(",").some((token) => {
+    const t = token.trim().toLowerCase();
+    if (t.startsWith(".")) return file.name.toLowerCase().endsWith(t);
+    if (t.endsWith("/*")) return file.type.startsWith(t.slice(0, -1));
+    return file.type === t;
+  });
 
 /* ---------- Shared styles ---------- */
 const LABEL = "font-inter text-[17px] leading-[140%] text-[#262626]";
@@ -107,16 +140,6 @@ function ChevronDown({ className = "" }: { className?: string }) {
   );
 }
 
-function ImageIcon() {
-  return (
-    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-      <rect x="2" y="2" width="36" height="36" rx="3" fill="#A5A5A5" />
-      <circle cx="14" cy="14" r="4" fill="#fff" />
-      <path d="M2 30l10-9 8 7 6-5 12 10v2a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-5Z" fill="#fff" />
-    </svg>
-  );
-}
-
 function FileIcon() {
   return (
     <svg width="36" height="40" viewBox="0 0 36 40" fill="none" aria-hidden="true">
@@ -132,11 +155,13 @@ function UploadBox({
   kind,
   value,
   onChange,
+  accept,
 }: {
   id: string;
   kind: "image" | "file";
   value: unknown;
   onChange: (file: File) => void;
+  accept?: string;
 }) {
   const [dragOver, setDragOver] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -157,7 +182,8 @@ function UploadBox({
 
   const imageSrc = kind === "image" ? (previewUrl ?? existingUrl) : null;
   const fileName = file?.name ?? existingUrl?.split("/").pop() ?? null;
-  const accepts = (f: File) => kind === "file" || f.type.startsWith("image/");
+  const allowed = kind === "image" ? "image/*" : accept;
+  const accepts = (f: File) => matchesAccept(f, allowed);
 
   return (
     <label
@@ -171,7 +197,9 @@ function UploadBox({
         e.preventDefault();
         setDragOver(false);
         const dropped = e.dataTransfer.files?.[0];
-        if (dropped && accepts(dropped)) onChange(dropped);
+        if (!dropped) return;
+        if (accepts(dropped)) onChange(dropped);
+        else alert("That file type isn't accepted for this question.");
       }}
       className={`relative flex h-[140px] w-full cursor-pointer flex-col items-center justify-center gap-[8px] overflow-hidden rounded-[15px] border bg-white transition-colors ${
         dragOver ? "border-[#262626]" : "border-[#E5E5E5] hover:border-[#A5A5A5]"
@@ -193,11 +221,11 @@ function UploadBox({
         </>
       ) : (
         <>
-          {kind === "image" ? <ImageIcon /> : <FileIcon />}
+          <ExportIcon width={40} height={40} className="shrink-0" style={{ color: "#A5A5A5" }} />
           <span className="text-center font-inter text-[14px] leading-[140%] text-[#A5A5A5]">
-            Drop {kind} here or
+            Drop your {kind} here or
             <br />
-            click to open files
+            <span className="underline">browse files</span>
           </span>
         </>
       )}
@@ -205,7 +233,7 @@ function UploadBox({
       <input
         id={id}
         type="file"
-        accept={kind === "image" ? "image/*" : undefined}
+        accept={allowed}
         className="sr-only"
         onChange={(e) => {
           const picked = e.target.files?.[0];
@@ -442,10 +470,12 @@ export default function FieldRenderer({
   }
 
   if (field.type === "image" || field.type === "file") {
+    const labels = field.type === "file" ? fileTypeLabels(field.acceptTypes) : [];
     return (
       <div className="flex flex-col gap-[8px]">
         {label}
-        <UploadBox id={id} kind={field.type} value={value} onChange={onChange} />
+        <UploadBox id={id} kind={field.type} value={value} onChange={onChange} accept={acceptAttr(field.acceptTypes)} />
+        {labels.length > 0 && <p className={HELP_TEXT}>Accepted: {labels.join(", ")}</p>}
       </div>
     );
   }
