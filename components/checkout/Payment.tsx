@@ -61,6 +61,10 @@ type PaymentProps = {
   instructions?: string;
 };
 
+/** TODO: match how custom portfolios appear in your cart lines */
+const isCustomPortfolio = (line: CartLine) =>
+  /custom portfolio/i.test(String((line as { name?: string; title?: string }).name ?? (line as { title?: string }).title ?? ""));
+
 export function Payment({
   showInstructions = false,
   instructions = "Instructions from event organizer.",
@@ -75,6 +79,7 @@ export function Payment({
   const [proof, setProof] = useState<File | null>(null);
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
+  const [paying, setPaying] = useState(false);
 
   // Cart is saved by the checkout page; read after mount to avoid hydration mismatch
   useEffect(() => {
@@ -101,9 +106,23 @@ export function Payment({
   const canPay =
     lines.length > 0 && isEmail(email) && (method === "direct" ? cardValid : otherValid);
 
-  const handlePay = () => {
-    // TODO: send to your backend / payment processor.
-    // Re-price the cart on the server: never trust totals sent from the browser.
+  const handlePay = async () => {
+    if (!canPay || paying) return;
+    setPaying(true);
+    try {
+      // TODO: send to your backend / payment processor.
+      // Re-price the cart on the server: never trust totals sent from the browser.
+      // Use the order id your backend returns:
+      const orderId = "123456";
+
+      const params = new URLSearchParams({ order: orderId });
+      if (lines.some(isCustomPortfolio)) params.set("custom", "1");
+      router.push(`/payment/complete?${params}`);
+    } catch (err) {
+      console.error("Payment failed:", err);
+      alert("Payment didn't go through. Try again.");
+      setPaying(false);
+    }
   };
 
   return (
@@ -257,8 +276,8 @@ export function Payment({
       <CartSummary
         title="Your Cart"
         lines={lines}
-        buttonLabel="Pay & Continue"
-        canContinue={canPay}
+        buttonLabel={paying ? "Processing…" : "Pay & Continue"}
+        canContinue={canPay && !paying}
         onContinue={handlePay}
       >
         <textarea
