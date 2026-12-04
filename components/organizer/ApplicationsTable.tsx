@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import ApplicationDrawer from "./ApplicationDrawer";
 import useClickOutside from "@/components/hooks/useClickOutside";
 import {
   ArrowLeft,
@@ -130,27 +129,23 @@ export default function ApplicationsTable({
   formId,
   apps,
   fields,
-  formTitle,
   loading,
   errorMsg,
   updatingId,
   onStatusChange,
-  onDrawerUpdate,
+  onSelectApplicant,
   onDelete,
 }: {
   formId: string;
   apps: AppRow[];
   fields: Field[];
-  formTitle?: string;
   loading: boolean;
   errorMsg: string | null;
   updatingId: string | null;
   onStatusChange: (id: string, status: AppRow["status"]) => void;
-  onDrawerUpdate: (id: string, updates: Partial<AppRow>) => void;
+  onSelectApplicant: (app: AppRow) => void;
   onDelete: (id: string) => void;
 }) {
-  const [selectedApp, setSelectedApp] = useState<AppRow | null>(null);
-
   // ---- Column configuration (extra question / notes / dropdown / divider columns) ----
   const [columns, setColumns] = useState<ColumnConfig[]>([]);
   const [customValues, setCustomValues] = useState<
@@ -295,27 +290,12 @@ export default function ApplicationsTable({
       return;
     }
     onDelete(id);
-    if (selectedApp?.id === id) setSelectedApp(null);
   }
 
   function formatAnswer(val: unknown) {
     if (Array.isArray(val)) return val.length > 0 ? val.join(", ") : "—";
     if (val === null || val === undefined || val === "") return "—";
     return String(val);
-  }
-
-  function handleStatusChange(id: string, status: AppRow["status"]) {
-    onStatusChange(id, status);
-    if (selectedApp?.id === id) {
-      setSelectedApp((prev) => (prev ? { ...prev, status } : prev));
-    }
-  }
-
-  function handleDrawerUpdate(id: string, updates: Partial<AppRow>) {
-    onDrawerUpdate(id, updates);
-    setSelectedApp((prev) =>
-      prev && prev.id === id ? { ...prev, ...updates } : prev,
-    );
   }
 
   // ✅ Find the real answer keys for email/location based on your form definition
@@ -1078,7 +1058,7 @@ const preferred = formatAnswer(preferredValue);
                   return (
                     <tr
                       key={a.id}
-                      onClick={() => setSelectedApp(a)}
+                      onClick={() => onSelectApplicant(a)}
                       style={
                         highlight
                           ? { backgroundColor: highlight.tint }
@@ -1114,7 +1094,7 @@ const preferred = formatAnswer(preferredValue);
                             value={a.status}
                             disabled={updatingId === a.id}
                             onChange={(e) =>
-                              handleStatusChange(a.id, e.target.value as any)
+                              onStatusChange(a.id, e.target.value as any)
                             }
                             className="appearance-none bg-transparent pr-6 text-sm text-zinc-800 outline-none"
                             aria-label={`Status for row ${idx + 1}`}
@@ -1357,17 +1337,6 @@ const preferred = formatAnswer(preferredValue);
 
         </div>
       </div>
-      {selectedApp && (
-        <ApplicationDrawer
-          app={selectedApp}
-          formTitle={formTitle}
-          fields={fields}
-          allApplicants={apps}
-          onUpdate={handleDrawerUpdate}
-          onClose={() => setSelectedApp(null)}
-        />
-      )}
-
       {copyToast && (
         <div
           role="status"

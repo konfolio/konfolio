@@ -9,7 +9,8 @@ import ApplicationsTable, {
   Order,
   StatusFilter,
 } from "@/components/organizer/ApplicationsTable";
-import OrganizerFormHeader from "@/components/organizer/OrganizerFormHeader";
+import ApplicationDrawer from "@/components/organizer/ApplicationDrawer";
+import OrganizerFormHeader, { type PortfolioHeaderControls } from "@/components/organizer/OrganizerFormHeader";
 
 export default function OrganizerFormPage() {
   const params = useParams();
@@ -17,7 +18,7 @@ export default function OrganizerFormPage() {
 
   const [fields, setFields] = useState<Field[]>([]);
   const [apps, setApps] = useState<AppRow[]>([]);
-  const [formTitle, setFormTitle] = useState<string>("");
+  const [selectedApp, setSelectedApp] = useState<AppRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -58,15 +59,6 @@ export default function OrganizerFormPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formId]);
 
-  useEffect(() => {
-    fetch(`/api/forms/${formId}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (json?.form?.title) setFormTitle(json.form.title);
-      })
-      .catch(() => {});
-  }, [formId]);
-
   async function updateStatus(id: string, status: AppRow["status"]) {
     setUpdatingId(id);
     setErrorMsg(null);
@@ -96,6 +88,7 @@ export default function OrganizerFormPage() {
 
   async function deleteApplication(id: string) {
     const previousApps = apps;
+    if (selectedApp?.id === id) setSelectedApp(null);
     setApps((prev) => prev.filter((a) => a.id !== id));
 
     const res = await fetch(`/api/applications/${id}`, { method: "DELETE" });
@@ -215,44 +208,57 @@ export default function OrganizerFormPage() {
     order,
   ]);
 
+  const renderHeader = (portfolio?: PortfolioHeaderControls) => (
+    <OrganizerFormHeader
+      formId={formId}
+      portfolio={portfolio}
+      appCount={apps.length}
+      statusFilter={statusFilter}
+      onStatusFilterChange={setStatusFilter}
+      searchQuery={searchQuery}
+      onSearchChange={setSearchQuery}
+      order={order}
+      onOrderChange={setOrder}
+      locationOptions={locationOptions}
+      locationFilter={locationFilter}
+      onLocationFilterChange={setLocationFilter}
+      merchOptions={merchOptions}
+      merchFilter={merchFilter}
+      onMerchFilterChange={setMerchFilter}
+      noticeDateField={
+        dateField ? { key: dateField.field_key, label: dateField.label } : null
+      }
+      noticeDateFilter={noticeDateFilter}
+      onNoticeDateFilterChange={setNoticeDateFilter}
+    />
+  );
+
   return (
     <div className="flex h-dvh min-h-[360px] flex-col bg-white text-zinc-900">
       <div className="shrink-0"><Navbar /></div>
 
-      <div className="flex min-h-0 w-full flex-1 flex-col px-3 sm:px-6 lg:px-20">
-        <OrganizerFormHeader
-          formId={formId}
-          appCount={apps.length}
-          statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          order={order}
-          onOrderChange={setOrder}
-          locationOptions={locationOptions}
-          locationFilter={locationFilter}
-          onLocationFilterChange={setLocationFilter}
-          merchOptions={merchOptions}
-          merchFilter={merchFilter}
-          onMerchFilterChange={setMerchFilter}
-          noticeDateField={
-            dateField ? { key: dateField.field_key, label: dateField.label } : null
-          }
-          noticeDateFilter={noticeDateFilter}
-          onNoticeDateFilterChange={setNoticeDateFilter}
-        />
+      <div className="flex min-h-0 w-full flex-1 flex-col px-3 sm:px-6 lg:px-10">
+        {selectedApp ? (
+          <ApplicationDrawer
+            app={apps.find((app) => app.id === selectedApp.id) ?? selectedApp}
+            fields={fields}
+            allApplicants={filteredApps}
+            onUpdate={handleDrawerUpdate}
+            onClose={() => setSelectedApp(null)}
+            renderHeader={renderHeader}
+          />
+        ) : renderHeader()}
 
-        <div className="relative flex min-h-0 flex-1 flex-col pb-2">
+        <div className={selectedApp ? "hidden" : "relative flex min-h-0 flex-1 flex-col pb-2"}>
           <ApplicationsTable
             formId={formId}
             apps={filteredApps}
             fields={fields}
-            formTitle={formTitle}
             loading={loading}
             errorMsg={errorMsg}
             updatingId={updatingId}
             onStatusChange={updateStatus}
-            onDrawerUpdate={handleDrawerUpdate}
+            onSelectApplicant={setSelectedApp}
             onDelete={deleteApplication}
           />
         </div>

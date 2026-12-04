@@ -7,9 +7,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import { AppRow, Field } from "./ApplicationsTable";
+import type { PortfolioHeaderControls } from "./OrganizerFormHeader";
 import ApplicantsExpand from "./ApplicantsExpand";
 import PublicKonfolioView from "@/components/public/PublicKonfolioView";
 import type { SocialKey } from "@/lib/socialKeys";
@@ -76,18 +78,18 @@ function nameLines(app: AppRow) {
 
 export default function ApplicationDrawer({
   app,
-  formTitle,
   fields,
   allApplicants,
   onUpdate,
   onClose,
+  renderHeader,
 }: {
   app: AppRow | null;
-  formTitle?: string;
   fields?: Field[];
   allApplicants?: AppRow[];
   onUpdate?: (id: string, updates: Partial<AppRow>) => void;
   onClose: () => void;
+  renderHeader: (controls: PortfolioHeaderControls) => ReactNode;
 }) {
   const feed = useMemo<AppRow[]>(() => {
     if (allApplicants && allApplicants.length > 0) return allApplicants;
@@ -126,6 +128,84 @@ export default function ApplicationDrawer({
     didInitialScroll.current = true;
   }, [initialIndex, feed.length, scrollToIndex]);
 
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || feed.length < 2) return;
+
+    let startIndex = 0;
+    let distance = 0;
+    let idleTimer: number | undefined;
+    let destination: number | undefined;
+
+    const restoreSnap = () => {
+      window.clearTimeout(idleTimer);
+      idleTimer = undefined;
+      destination = undefined;
+      scroller.style.removeProperty("scroll-snap-type");
+    };
+
+    const handleScrollEnd = () => {
+      if (destination !== undefined && Math.abs(scroller.scrollTop - destination) < 1) {
+        restoreSnap();
+      }
+    };
+
+    const handleWheel = (event: WheelEvent) => {
+      if (
+        event.ctrlKey ||
+        event.shiftKey ||
+        !event.cancelable ||
+        Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
+        (event.target instanceof Element && event.target.closest("[data-application-details]"))
+      ) return;
+
+      const [first, second] = cardRefs.current;
+      if (!first || !second) return;
+      const step = second.offsetTop - first.offsetTop;
+      if (step <= 0) return;
+
+      event.preventDefault();
+      if (idleTimer === undefined) {
+        startIndex = Math.round((destination ?? scroller.scrollTop) / step);
+        distance = 0;
+        destination = undefined;
+        scroller.style.scrollSnapType = "none";
+      }
+
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? step : 1;
+      const backward = startIndex > 0 ? -step : 0;
+      const forward = startIndex < feed.length - 1 ? step : 0;
+      distance = Math.max(backward, Math.min(distance + event.deltaY * unit, forward));
+      scroller.scrollTo({ top: startIndex * step + distance, behavior: "instant" });
+
+      window.clearTimeout(idleTimer);
+      // Treat the wheel events and trackpad momentum in one burst as one gesture.
+      idleTimer = window.setTimeout(() => {
+        idleTimer = undefined;
+        const nextIndex = startIndex + (Math.abs(distance) > step / 2 ? Math.sign(distance) : 0);
+        destination = nextIndex * step;
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (reducedMotion || Math.abs(scroller.scrollTop - destination) < 1) {
+          scroller.scrollTo({ top: destination, behavior: "instant" });
+          restoreSnap();
+        } else {
+          scroller.scrollTo({ top: destination, behavior: "smooth" });
+        }
+      }, 160);
+    };
+
+    scroller.addEventListener("wheel", handleWheel, { passive: false });
+    scroller.addEventListener("scrollend", handleScrollEnd);
+    scroller.addEventListener("pointerdown", restoreSnap);
+    return () => {
+      restoreSnap();
+      scroller.removeEventListener("wheel", handleWheel);
+      scroller.removeEventListener("scrollend", handleScrollEnd);
+      scroller.removeEventListener("pointerdown", restoreSnap);
+    };
+  }, [feed.length]);
+
   function updateActiveIndex() {
     const scroller = scrollerRef.current;
     const [first, second] = cardRefs.current;
@@ -150,134 +230,92 @@ export default function ApplicationDrawer({
   const { primaryName: activeName } = nameLines(activeApp);
 
   return (
-    <div
-      className="absolute inset-0 z-50 bg-black/40 p-2 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-[#F7F7F7] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Breadcrumb — tracks the active applicant */}
-        <div className="relative flex shrink-0 items-center gap-[10px] border-b border-[#E9E9E9] bg-white px-3 py-2 sm:px-4">
-          <button
-            onClick={onClose}
-            aria-label="Back"
-            className="shrink-0 text-black/40 hover:text-[#262626]"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M2 12H22"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M10 20L2 12L10 4"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-
-          <span className="truncate text-[14px] text-black/40" title={formTitle}>
-            {formTitle || "Untitled Form"}
-          </span>
-          <span className="text-[14px] text-[#C0BDB4]">/</span>
-
-          <div className="h-[22px] w-[22px] shrink-0 overflow-hidden rounded-full bg-[#E9E9E9]">
-            {activeApp.applicant.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={activeApp.applicant.avatarUrl}
-                alt=""
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-[10px] text-black/40">
-                {activeName.charAt(0).toUpperCase()}
-              </div>
+    <>
+      {renderHeader({
+        onBack: onClose,
+        applicant: (
+          <div className="min-w-0">
+            <button
+              type="button"
+              aria-expanded={expandOpen}
+              onClick={() => setExpandOpen((open) => !open)}
+              className="relative z-50 flex min-w-0 max-w-full items-center gap-1.5 text-sm font-medium hover:text-zinc-600"
+            >
+              <span className="h-[22px] w-[22px] shrink-0 overflow-hidden rounded-full bg-[#E9E9E9]">
+                {activeApp.applicant.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={activeApp.applicant.avatarUrl}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center text-[10px] text-black/40">
+                    {activeName.charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </span>
+              <span className="truncate" title={activeName}>{activeName}</span>
+              <ChevronDown size={14} className="shrink-0" />
+            </button>
+            {expandOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setExpandOpen(false)}
+                />
+                <div className="absolute left-3 top-full z-50">
+                  <ApplicantsExpand
+                    applicants={feed}
+                    currentAppId={activeApp.id}
+                    onSelect={(a) => {
+                      setExpandOpen(false);
+                      const i = feed.findIndex((x) => x.id === a.id);
+                      if (i >= 0) {
+                        scrollToIndex(i);
+                      }
+                    }}
+                  />
+                </div>
+              </>
             )}
           </div>
+        ),
+        navigation: (
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="shrink-0 whitespace-nowrap text-[13px] text-black/40">
+              {activeIndex + 1} / {feed.length}
+            </span>
 
-          <button
-            onClick={() => setExpandOpen((v) => !v)}
-            className="flex min-w-0 items-center gap-[4px] text-[14px] font-medium text-[#262626] hover:opacity-70"
-          >
-            <span className="truncate" title={activeName}>{activeName}</span>
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 16 16"
-              fill="none"
-              className={`shrink-0 transition-transform ${expandOpen ? "rotate-180" : ""}`}
+            <button
+              type="button"
+              aria-label="Previous applicant"
+              title="Previous applicant"
+              disabled={activeIndex === 0}
+              onClick={() => scrollToIndex(activeIndex - 1)}
+              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-zinc-100 disabled:opacity-30"
             >
-              <path
-                d="M4 6l4 4 4-4"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-
-          <span className="ml-auto shrink-0 text-[13px] text-black/40">
-            {activeIndex + 1} / {feed.length}
-          </span>
-
-          <button
-            type="button"
-            aria-label="Previous applicant"
-            title="Previous applicant"
-            disabled={activeIndex === 0}
-            onClick={() => scrollToIndex(activeIndex - 1)}
-            className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-zinc-100 disabled:opacity-30"
-          >
-            <ChevronUp size={16} />
-          </button>
-          <button
-            type="button"
-            aria-label="Next applicant"
-            title="Next applicant"
-            disabled={activeIndex >= feed.length - 1}
-            onClick={() => scrollToIndex(activeIndex + 1)}
-            className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-zinc-100 disabled:opacity-30"
-          >
-            <ChevronDown size={16} />
-          </button>
-
-          {expandOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setExpandOpen(false)}
-              />
-              <div className="absolute left-2 top-[calc(100%+8px)] z-50 sm:left-[130px]">
-                <ApplicantsExpand
-                  applicants={feed}
-                  currentAppId={activeApp.id}
-                  onSelect={(a) => {
-                    setExpandOpen(false);
-                    const i = feed.findIndex((x) => x.id === a.id);
-                    if (i >= 0) {
-                      scrollToIndex(i);
-                    }
-                  }}
-                />
-              </div>
-            </>
-          )}
-        </div>
-
+              <ChevronUp size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="Next applicant"
+              title="Next applicant"
+              disabled={activeIndex >= feed.length - 1}
+              onClick={() => scrollToIndex(activeIndex + 1)}
+              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-zinc-100 disabled:opacity-30"
+            >
+              <ChevronDown size={16} />
+            </button>
+          </div>
+        ),
+      })}
+      <div className="isolate flex min-h-0 flex-1 flex-col rounded-2xl bg-[#F7F7F7]">
         {/* Vertical scroll-snap feed */}
         <div
           ref={scrollerRef}
           onScroll={updateActiveIndex}
-          className="relative flex min-h-0 flex-1 snap-y snap-proximity scroll-pt-2 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pt-2 pb-8 sm:px-3"
+          className="relative flex min-h-0 flex-1 snap-y snap-mandatory scroll-pt-2 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pt-2 pb-8 sm:px-3"
         >
           {feed.map((a, i) => {
             const mounted = Math.abs(i - activeIndex) <= WINDOW;
@@ -287,7 +325,7 @@ export default function ApplicationDrawer({
                 ref={(el) => {
                   cardRefs.current[i] = el;
                 }}
-                className="h-full shrink-0 snap-start"
+                className="h-full shrink-0 snap-start snap-always"
               >
                 <div className="flex h-full w-full flex-col gap-2 md:flex-row">
                   {mounted ? (
@@ -308,7 +346,7 @@ export default function ApplicationDrawer({
           })}
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -340,7 +378,7 @@ function ApplicationPortfolio({ app }: { app: AppRow }) {
   const externalPortfolio = website && /^https?:\/\//i.test(website) ? website : null;
 
   return (
-    <div ref={paneRef} className="relative min-h-0 min-w-0 flex-1 overflow-clip rounded-xl bg-zinc-100">
+    <div ref={paneRef} className="relative min-h-0 min-w-0 max-h-[900px] w-full max-w-[1500px] flex-1 self-center overflow-clip rounded-xl bg-zinc-100 md:h-full">
       {hasPortfolio ? (
         <div
           ref={canvasRef}
@@ -451,7 +489,7 @@ function ApplicationFeedItem({
       <ApplicationPortfolio app={app} />
 
       {/* Meta panel */}
-      <div className="flex h-[42%] min-h-0 min-w-0 shrink-0 flex-col overflow-y-auto rounded-xl border border-zinc-200 bg-white md:h-full md:w-[28%] md:min-w-[240px] md:max-w-[420px]">
+      <div data-application-details className="flex h-[42%] min-h-0 min-w-0 shrink-0 flex-col overflow-y-auto overscroll-contain rounded-xl border border-zinc-200 bg-white md:h-full md:w-[28%] md:min-w-[240px] md:max-w-[420px]">
         <div className="flex items-center justify-between border-b border-[#E9E9E9] px-[20px] py-[16px]">
           <span className="text-[13px] text-black/40">
             {app.createdAt
