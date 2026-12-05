@@ -6,7 +6,7 @@ type Template = "square" | "portrait" | "shared"
 type Status = "draft" | "published"
 
 function isTemplate(x: any): x is Template {
-  return x === "square" || x === "portrait"
+  return x === "square" || x === "portrait" || x === "shared"
 }
 function isStatus(x: any): x is Status {
   return x === "draft" || x === "published"
