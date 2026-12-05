@@ -521,8 +521,8 @@ export default function EditPortraitProfile({
     : "hidden"
 
   const desktopHeaderClass = mobileCollapsed
-    ? "relative hidden w-full py-5 items-center justify-center overflow-visible min-[901px]:flex min-[901px]:pb-[18px] min-[1400px]:pb-0"
-    : "relative hidden w-full py-5 items-center justify-center overflow-visible min-[701px]:flex min-[701px]:pb-[18px] min-[1400px]:pb-0"
+    ? "relative hidden w-full py-5 items-center justify-center overflow-visible min-[901px]:flex min-[901px]:pb-[18px] min-[1400px]:pb-[10px]"
+    : "relative hidden w-full py-5 items-center justify-center overflow-visible min-[701px]:flex min-[701px]:pb-[18px] min-[1400px]:pb-[10px]"
 
   return (
     <>
