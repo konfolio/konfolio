@@ -737,7 +737,7 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
 
   const content = (
     <main
-      className="w-full min-h-screen overflow-x-hidden"
+      className="w-full min-h-screen overflow-x-clip"
       style={{ backgroundColor: draft.backgroundColor }}
     >
       <div className="w-full px-0 min-[701px]:py-0 min-[1200px]:px-[80px] xl:px-[120px]">
@@ -761,7 +761,7 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
             />
           </div>
 
-          <div className="w-full flex-row items-start justify-center gap-[20px] max-[700px]:hidden min-[701px]:flex">
+          <div className="w-full flex-row items-center justify-center gap-[20px] max-[700px]:hidden min-[701px]:flex">
             {renderProfileSidebar()}
 
             <EditSquareImageGrid
