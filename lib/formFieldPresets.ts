@@ -130,26 +130,17 @@ export function buildCommonQuestion(id: CommonQuestionId, { page, uniqueKey }: P
 
   switch (id) {
     case "table_sharing": {
-      const sharing = q("radio", "Are you sharing a table?", "sharing_table", { options: ["Yes", "No"] });
-      const conditional = { fieldKey: sharing.field_key, value: "Yes" };
+      const sharing = q("radio", "Are you sharing a table?", "sharing_table", { options: ["Yes, I have a partner.", "Yes, but I need a partner.", "No, I am not sharing."] });
+      const conditional = { fieldKey: sharing.field_key, value: "Yes, I have a partner." };
       const nameGroup = groupId("partner_name");
       const contactGroup = groupId("partner_contact");
-      const partner = (label: string, key: string, group: string) =>
-        q("short_text", label, key, { required: false, group, conditional });
+      const partner = (label: string, key: string, group: string, required = true) =>
+        q("short_text", label, key, { required, group, conditional });
       return [
         sharing,
-        q("radio", "Do you have a partner?", "has_partner", {
-          options: ["Yes, I have a partner.", "No, I need a partner."],
-          conditional,
-        }),
-        makeField("plain_text", page, {
-          field_key: uniqueKey("partner_info_text"),
-          placeholder: "Table partner information:",
-          conditional,
-        }),
         partner("First Name", "partner_first_name", nameGroup),
         partner("Last Name", "partner_last_name", nameGroup),
-        partner("Preferred Name", "partner_preferred_name", nameGroup),
+        partner("Preferred Name", "partner_preferred_name", nameGroup, false),
         partner("Business Name", "partner_business_name", contactGroup),
         partner("Email", "partner_email", contactGroup),
         makeField("plain_text", page, {
@@ -159,6 +150,7 @@ export function buildCommonQuestion(id: CommonQuestionId, { page, uniqueKey }: P
         }),
       ];
     }
+    
     case "sales_permit":
       return [
         q("dropdown", "Do you have a valid sales permit in California (CA)?", "sales_permit", {
