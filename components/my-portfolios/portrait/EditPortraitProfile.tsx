@@ -97,6 +97,7 @@ const BUSINESS_PLACEHOLDER = "Business Name"
 const NAME_PLACEHOLDER = "Your Name"
 const LOCATION_PLACEHOLDER = "City, State"
 const EMAIL_PLACEHOLDER = "myemailaddress@konfolio.com"
+const PUBLISHED_TAG_SIZE = "!px-[20px] !border-[0.5px] [&_span]:!text-[14px] [&_span]:!leading-[150%]"
 
 function safeStr(x: any) {
   return String(x ?? "").trim()
@@ -319,7 +320,6 @@ export default function EditPortraitProfile({
   useEffect(() => setLocalBg(backgroundColor), [backgroundColor])
 
   const bannerIsDark = isDarkHexColor(localBanner)
-  const resolvedBackgroundIsDark = backgroundIsDark ?? isDarkHexColor(localBg)
   const secondaryTextClass = bannerIsDark ? "text-white/40" : "text-black/40"
   const secondaryPlaceholderClass = bannerIsDark ? "placeholder:text-white/40" : "placeholder:text-black/40"
   const bannerPrimaryColor = bannerIsDark ? "#FFFFFF" : "#262626"
@@ -335,15 +335,6 @@ export default function EditPortraitProfile({
   const bannerButtonClass = bannerIsDark
     ? "border-white text-white [&_span]:text-white [&_path]:stroke-white"
     : "border-[#262626] text-[#262626] [&_span]:text-[#262626] [&_path]:stroke-[#262626]"
-
-  const merchTagSizeClass = [
-    "[&_.group]:!h-[24px]",
-    "[&_.group>div]:!flex",
-    "[&_.group>div]:!px-[20px]",
-    "[&_.group>div]:!border-[0.5px]",
-    "[&_span]:!text-[14px]",
-    "[&_span]:!leading-[150%]",
-  ].join(" ")
 
   const merchPickerBannerClass = bannerIsDark
     ? [
@@ -516,10 +507,6 @@ export default function EditPortraitProfile({
     .filter(Boolean)
     .slice(0, 8)
 
-  const mobileProfileClass = mobileCollapsed
-    ? "flex w-full flex-col px-[20px] py-[20px] text-left max-[900px]:flex min-[901px]:hidden"
-    : "hidden"
-
   const desktopHeaderClass = mobileCollapsed
     ? "relative hidden w-full py-5 items-center justify-center overflow-visible min-[901px]:flex min-[901px]:pb-[18px] min-[1400px]:pb-[10px]"
     : "relative hidden w-full py-5 items-center justify-center overflow-visible min-[701px]:flex min-[701px]:pb-[18px] min-[1400px]:pb-[10px]"
@@ -620,15 +607,14 @@ export default function EditPortraitProfile({
             <>
               <div className="h-px w-full bg-[#A5A5A5]/50" />
 
+              {/* Links */}
               <div className="flex w-full justify-center">
                 {editable ? (
-                  <MerchTagPicker
-                    maxTags={8}
-                    onMerchClick={onMerchClick}
-                    value={merchTags}
-                    onChange={onChangeMerchTags}
-                    layout="inlineLeft"
-                    isDarkBanner={bannerIsDark}
+                  <LinkPicker
+                    onAddLinkClick={onAddLinkClick}
+                    value={linksValue}
+                    onChange={onChangeLinks}
+                    bannerIsDark={bannerIsDark}
                   />
                 ) : (
                   <div className="flex items-center justify-center gap-[25px]">
@@ -660,9 +646,10 @@ export default function EditPortraitProfile({
 
               <div className="h-px w-full bg-[#A5A5A5]/50" />
 
+              {/* Merch tags */}
               <div className="flex w-full justify-center">
                 {editable ? (
-                  <div className={`w-full ${merchPickerBannerClass} ${merchTagSizeClass}`}>
+                  <div className={`w-full ${merchPickerBannerClass}`}>
                     <MerchTagPicker
                       singleLine
                       maxTags={8}
@@ -671,6 +658,7 @@ export default function EditPortraitProfile({
                       value={merchTags}
                       onChange={onChangeMerchTags}
                       isDarkBanner={bannerIsDark}
+                      tagClassName={PUBLISHED_TAG_SIZE}
                     />
                   </div>
                 ) : (
@@ -689,7 +677,7 @@ export default function EditPortraitProfile({
                         }}
                       >
                         <span
-                          className="font-inter text-[15px] font-normal leading-[140%]"
+                          className="font-inter text-[14px] font-normal leading-[140%]"
                           style={{ color: bannerPrimaryColor }}
                         >
                           {t}
@@ -980,7 +968,7 @@ export default function EditPortraitProfile({
 
               <div className="w-full min-h-[25px] flex items-start">
                 {editable ? (
-                  <div className={`w-full ${merchPickerBannerClass} ${merchTagSizeClass}`}>
+                  <div className={`w-full ${merchPickerBannerClass}`}>
                     <MerchTagPicker
                       singleLine
                       maxTags={8}
@@ -989,6 +977,7 @@ export default function EditPortraitProfile({
                       value={merchTags}
                       onChange={onChangeMerchTags}
                       isDarkBanner={bannerIsDark}
+                      tagClassName={PUBLISHED_TAG_SIZE}
                     />
                   </div>
                 ) : (

@@ -8,7 +8,6 @@ import { X } from "lucide-react"
 import EditImagePopover, { type ImageEdits } from "@/components/my-portfolios/EditImagePopover"
 import { PortfolioImageLinkEditor, PortfolioImageText } from "@/components/my-portfolios/PortfolioImageControls"
 import ReframedImage from "@/components/my-portfolios/ReframedImage"
-import KonfolioLogoInline from "@/components/my-portfolios/KonfolioLogoInline"
 import { normalizePortfolioImageUrl } from "@/lib/portfolioImageLinks"
 import { parseEventLine } from "@/lib/previousVends"
 
@@ -31,6 +30,8 @@ type Props = {
   onChangePreviousVends?: (vals: string[]) => void
   partnerPreviousVends?: string[]
   onChangePartnerPreviousVends?: (vals: string[]) => void
+  slots?: number[]
+  variant?: "full" | "person"
 }
 
 const RECOMMENDED = [
@@ -74,6 +75,7 @@ const ROW_GAP = 15
 const COL_GAPS = 45
 const MAX_GRID_W = 1141
 const MIN_GRID_W = 640
+const MAX_CARD_STRETCH = 1.5
 
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n))
@@ -184,15 +186,16 @@ function PreviousVendsBlock({
   // Keeps the other column in place when this person has none
   if (!editable && local.length === 0) return <div aria-hidden="true" />
 
-  return (
+    return (
     <div className="flex w-full flex-col items-center gap-[6px] px-2">
       <p className={`m-0 text-center font-inter text-[13px] font-normal leading-[16px] ${tone.secondary}`}>{label}</p>
 
-      <div className="flex flex-wrap items-center justify-center gap-x-[6px] gap-y-[4px]">
+      {/* Events and the add input share one row, separated by "|" */}
+      <div className="flex flex-wrap items-center justify-center gap-x-[12px] gap-y-[4px]">
         {parsed.map((ev, i) => {
           const isEditing = editable && editingIdx === i
           return (
-            <div key={`${ev.title}-${ev.year ?? ""}-${i}`} className="group flex items-center gap-[6px]">
+            <div key={`${ev.title}-${ev.year ?? ""}-${i}`} className="group flex items-center gap-[12px]">
               {i !== 0 ? (
                 <span aria-hidden="true" className={`font-inter text-[16px] leading-[19px] ${tone.secondary}`}>|</span>
               ) : null}
@@ -221,10 +224,10 @@ function PreviousVendsBlock({
                     saveEdit()
                   }}
                   aria-label="Edit previous vend"
-                  className={`w-[200px] bg-transparent text-center font-inter text-[16px] leading-[19px] outline-none ${tone.primary}`}
+                  className={`w-[240px] bg-transparent text-center font-inter text-[16px] leading-[19px] outline-none ${tone.primary}`}
                 />
               ) : (
-                <>
+                <span className="relative flex items-baseline">
                   {editable ? (
                     <button
                       type="button"
@@ -246,11 +249,15 @@ function PreviousVendsBlock({
                     </span>
                   )}
 
+                  {/* Hover controls float above the event, so they don't add space */}
                   {editable ? (
-                    <span className="pointer-events-none ml-[4px] flex items-center gap-[6px] opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+                    <span className="pointer-events-none absolute bottom-full left-1/2 z-10 flex -translate-x-1/2 items-center gap-[6px] pb-[4px] opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
                       <button
                         type="button"
-                        onClick={() => startEdit(i)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          startEdit(i)
+                        }}
                         aria-label="Edit previous vend"
                         className={`flex h-[16px] w-[16px] cursor-pointer items-center justify-center ${tone.icon}`}
                       >
@@ -258,7 +265,10 @@ function PreviousVendsBlock({
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteVend(i)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          deleteVend(i)
+                        }}
                         aria-label="Delete previous vend"
                         className={`flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-full ${tone.isDark ? "bg-white/40 text-black" : "bg-black/40 text-white"}`}
                       >
@@ -266,28 +276,36 @@ function PreviousVendsBlock({
                       </button>
                     </span>
                   ) : null}
-                </>
+                </span>
               )}
             </div>
           )
         })}
-      </div>
 
-      {editable && local.length < MAX_VENDS ? (
-        <input
-          ref={addInputRef}
-          value={newVend}
-          onChange={(e) => setNewVend(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return
-            e.preventDefault()
-            addVend()
-          }}
-          aria-label="Add previous vend"
-          placeholder={local.length > 0 ? "Type an event..." : "Vended Event 2025"}
-          className={`w-full max-w-[258px] bg-transparent text-center font-inter text-[16px] leading-[19px] outline-none ${tone.secondary} ${tone.placeholder}`}
-        />
-      ) : null}
+        {/* Add input: last item on the same row */}
+        {editable && local.length < MAX_VENDS ? (
+          <div className="flex items-center gap-[12px]">
+            {local.length > 0 ? (
+              <span aria-hidden="true" className={`font-inter text-[16px] leading-[19px] ${tone.secondary}`}>|</span>
+            ) : null}
+            <input
+              ref={addInputRef}
+              value={newVend}
+              onChange={(e) => setNewVend(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return
+                e.preventDefault()
+                addVend()
+              }}
+              aria-label="Add previous vend"
+              placeholder="Event 2025"
+              // Grows with the text; starts just wide enough for the placeholder
+              style={{ width: `${Math.max(newVend.length, 10) + 1}ch` }}
+              className={`bg-transparent text-center font-inter text-[16px] leading-[19px] outline-none ${tone.secondary} ${tone.placeholder}`}
+            />
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -302,7 +320,10 @@ export default function EditSharedImageGrid({
   onChangePreviousVends,
   partnerPreviousVends = EMPTY,
   onChangePartnerPreviousVends,
+  slots,
+  variant = "full",
 }: Props) {
+  const isPerson = variant === "person"
   /* ---------- cells ---------- */
   const [cells, setCells] = useState<Cell[]>(() => {
     const incoming = images?.slice(0, 8)
@@ -412,16 +433,17 @@ export default function EditSharedImageGrid({
   /* ---------- fit the grid to the window height (laptop+) ---------- */
   const sectionRef = useRef<HTMLElement>(null)
   const vendsRef = useRef<HTMLDivElement>(null)
-  const [fitWidth, setFitWidth] = useState<number | null>(null)
+  const [fit, setFit] = useState<{ width: number; cardHeight: number | null } | null>(null)
 
   useLayoutEffect(() => {
+    if (isPerson) return
     const section = sectionRef.current
     if (!section) return
     const laptop = window.matchMedia("(min-width: 1024px)")
 
     const measure = () => {
       if (!laptop.matches) {
-        setFitWidth(null)
+        setFit(null)
         return
       }
       // Space left below the header, minus padding and the previous vends row
@@ -431,8 +453,17 @@ export default function EditSharedImageGrid({
       const vendsH = vendsRef.current?.offsetHeight ?? 0
       const gridH = window.innerHeight - top - padY - vendsH
 
-      const next = Math.round(clamp((gridH - ROW_GAP) * CARD_RATIO + COL_GAPS, MIN_GRID_W, MAX_GRID_W))
-      setFitWidth((cur) => (cur === next ? cur : next))
+      const naturalWidth = (gridH - ROW_GAP) * CARD_RATIO + COL_GAPS
+      const width = Math.floor(clamp(naturalWidth, MIN_GRID_W, MAX_GRID_W))
+
+      // Already at full width: stretch the cards taller to use the leftover height
+      let cardHeight: number | null = null
+      if (naturalWidth > MAX_GRID_W) {
+        const cardW = (MAX_GRID_W - COL_GAPS) / 4
+        cardHeight = Math.floor(Math.min((gridH - ROW_GAP) / 2, cardW * MAX_CARD_STRETCH))
+      }
+
+      setFit((cur) => (cur && cur.width === width && cur.cardHeight === cardHeight ? cur : { width, cardHeight }))
     }
 
     measure()
@@ -447,9 +478,11 @@ export default function EditSharedImageGrid({
       window.removeEventListener("resize", measure)
       laptop.removeEventListener("change", measure)
     }
-  }, [])
+  }, [isPerson])
 
-  const fitStyle: React.CSSProperties | undefined = fitWidth ? { maxWidth: fitWidth } : undefined
+  const fitStyle: React.CSSProperties | undefined = fit ? { maxWidth: fit.width } : undefined
+  const cardStyle: React.CSSProperties | undefined =
+    !isPerson && fit?.cardHeight ? { height: fit.cardHeight } : undefined
 
   const showPrevVendsSection = editable || previousVends.length > 0 || partnerPreviousVends.length > 0
 
@@ -487,26 +520,31 @@ export default function EditSharedImageGrid({
   return (
     <section
       ref={sectionRef}
-      className={[
-        "mx-auto flex w-full flex-col items-center lg:pt-5",
-        editable ? "pb-[90px] lg:pb-6" : "",
-      ].join(" ")}
+      className={isPerson ? "flex w-full flex-col" : "mx-auto flex w-full flex-col items-center lg:pt-5"}
     >
-      <div className="w-full sm:px-5 lg:px-6 min-[1190px]:px-0">
+      <div className={isPerson ? "w-full sm:px-5" : "w-full sm:px-5 lg:px-6 min-[1190px]:px-0"}>
         <div
-          className="mx-auto grid w-full max-w-[1141px] grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-[15px] lg:grid-cols-4"
-          style={fitStyle}
+          className={
+            isPerson
+              ? "grid w-full grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-[15px]"
+              : "mx-auto grid w-full max-w-[1141px] grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-[15px] lg:grid-cols-4"
+          }
+          style={isPerson ? undefined : fitStyle}
         >
           {cells.map((cell, idx) => {
+            if (slots && !slots.includes(idx)) return null
+
             const hasImage = Boolean(cell.src)
             const isEditorOpen = openEditorIdx === idx
-            // Right-hand column opens the popover leftward (works for 2 and 4 columns)
-            const placement: "right" | "left" = idx % 2 === 1 ? "left" : "right"
+            // Right-hand column opens the popover leftward (position within what's shown)
+            const pos = slots ? slots.indexOf(idx) : idx
+            const placement: "right" | "left" = pos % 2 === 1 ? "left" : "right"
             const imageHref = normalizePortfolioImageUrl(cell.href ?? "")
 
             return (
               <div
                 key={cell.id ?? String(idx)}
+                style={cardStyle}
                 className={`group relative aspect-[274/345] w-full overflow-visible rounded-none transition focus-within:z-[200] sm:rounded-[15px] ${isEditorOpen ? "z-[200]" : "z-0"}`}
                 {...dragHandlers(idx)}
               >
@@ -650,7 +688,7 @@ export default function EditSharedImageGrid({
       </div>
 
       {/* Previous vends: laptop+, one column per person (mobile shows them in each profile) */}
-      {showPrevVendsSection ? (
+      {!isPerson && showPrevVendsSection ? (
         <div ref={vendsRef} className="hidden w-full py-[15px] lg:block lg:px-6 min-[1190px]:px-0">
           <div className="mx-auto grid w-full max-w-[1141px] grid-cols-2 gap-[15px]" style={fitStyle}>
             <PreviousVendsBlock
@@ -668,13 +706,6 @@ export default function EditSharedImageGrid({
               tone={vendTone}
             />
           </div>
-        </div>
-      ) : null}
-
-      {/* Published footer */}
-      {!editable ? (
-        <div className="flex w-full justify-center py-5 lg:pt-[30px]">
-          <KonfolioLogoInline color={backgroundIsDark ? "#FFFFFF" : "#262626"} />
         </div>
       ) : null}
     </section>

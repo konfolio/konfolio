@@ -134,6 +134,8 @@ type Props = {
   isDarkBanner?: boolean
 
   singleLine?: boolean
+  /** Extra classes for each selected tag, e.g. to match the published tag size */
+  tagClassName?: string
 }
 
 type Anchor = { left: number; top: number }
@@ -146,6 +148,7 @@ export default function MerchTagPicker({
   layout = "default",
   isDarkBanner = false,
   singleLine = false,
+  tagClassName = "",
 }: Props) {
   const [internalSelected, setInternalSelected] = useState<string[]>([])
   const selected = value ?? internalSelected
@@ -297,7 +300,7 @@ export default function MerchTagPicker({
             w-full
             flex items-center
             px-[10px] py-[10px]
-            border border-[#A5A5A5]/50
+            border !border-[#A5A5A5]/50
             rounded-[10px]
             bg-white
             gap-[8px]
@@ -524,8 +527,8 @@ export default function MerchTagPicker({
 
   if (layout === "inlineLeft") {
     const TagChip = (label: string) => (
-      <div key={label} className="relative group shrink-0">
-        <Tag label={label} className={selectedTagClassName} />
+      <div key={label} className="relative group flex shrink-0">
+        <Tag label={label} className={`${selectedTagClassName} ${tagClassName}`} />
         <button
           type="button"
           aria-label={`Remove ${label}`}
@@ -580,7 +583,7 @@ export default function MerchTagPicker({
               flex items-center justify-center
               p-[4px]
               rounded-full
-              border border-[#A5A5A5]/50
+              border !border-[#A5A5A5]/50
               bg-[rgba(255,255,255,0.1)]
               [&_path]:stroke-[#A5A5A5]
             "
@@ -637,8 +640,8 @@ export default function MerchTagPicker({
       {selected.length > 0 ? (
         <div className="w-[276px] flex flex-row flex-wrap justify-center items-center content-center gap-[10px]">
           {selected.map((label) => (
-            <div key={label} className="relative group">
-              <Tag label={label} className={selectedTagClassName} />
+            <div key={label} className="relative group flex">
+              <Tag label={label} className={`${selectedTagClassName} ${tagClassName}`} />
               <button
                 type="button"
                 aria-label={`Remove ${label}`}
@@ -687,7 +690,7 @@ export default function MerchTagPicker({
                   flex items-center justify-center
                   p-[4px]
                   rounded-full
-                  border border-[#A5A5A5]/50
+                  border border-![#A5A5A5]/50
                   bg-[rgba(255,255,255,0.1)]
                   [&_path]:stroke-[#A5A5A5]
                   cursor-pointer

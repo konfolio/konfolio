@@ -90,16 +90,7 @@ type Props = {
   }) => void
 }
 
-// Makes the editor's MerchTagPicker tags match the published tags
-const merchTagSizeClass = [
-  "[&>div]:!gap-[10px]",
-  "[&_.group]:!h-[24px]",
-  "[&_.group>div]:!flex",
-  "[&_.group>div]:!px-[20px]",
-  "[&_.group>div]:!border-[0.5px]",
-  "[&_span]:!text-[14px]",
-  "[&_span]:!leading-[150%]",
-].join(" ")
+const PUBLISHED_TAG_SIZE = "!px-[20px] !border-[0.5px] [&_span]:!text-[14px] [&_span]:!leading-[150%]"
 
 type OpenPicker = "banner" | "background" | null
 
@@ -585,6 +576,7 @@ export default function EditSquareProfileSidebar({
                   onChange={onChangeMerchTags}
                   layout="inlineLeft"
                   isDarkBanner={bannerIsDark}
+                  tagClassName={PUBLISHED_TAG_SIZE}
                 />
               ) : (
                 <div className="flex w-full flex-wrap justify-center gap-[7px]">
@@ -997,13 +989,14 @@ export default function EditSquareProfileSidebar({
 
         {editable ? (
           showMerchTag ? (
-            <div className={`relative z-[20] w-[276px] flex justify-center ${merchTagSizeClass}`}>
+            <div className="relative z-[20] w-[276px] flex justify-center">
               <MerchTagPicker
                 maxTags={8}
                 onMerchClick={onMerchClick}
                 value={merchTags}
                 onChange={onChangeMerchTags}
                 isDarkBanner={bannerIsDark}
+                tagClassName={PUBLISHED_TAG_SIZE}
               />
             </div>
           ) : null

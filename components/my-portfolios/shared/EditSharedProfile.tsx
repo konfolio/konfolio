@@ -96,6 +96,7 @@ const LOCATION_PLACEHOLDER = "City, State"
 const EMAIL_PLACEHOLDER = "myemailaddress@konfolio.com"
 const MAX_VENDS = 4
 const MAX_TAGS = 8
+const PUBLISHED_TAG_SIZE = "!px-[20px] border-[#A5A5A5]/50 [&_span]:!text-[14px] [&_span]:!leading-[140%]"
 
 // Stable defaults: inline `[]` defaults re-trigger the sync effects every render
 const EMPTY: string[] = []
@@ -350,7 +351,7 @@ export default function EditSharedProfile({
         icon: "text-[#262626] [&_path]:stroke-[#262626]",
         hex: "#262626",
         divider: "bg-[#A5A5A5]/50",
-        tag: "border-[#A5A5A5] bg-transparent",
+        tag: "border-[#A5A5A5]/50 bg-transparent",
       }
 
   // In edit mode, untouched placeholder values render in the secondary tone
@@ -439,7 +440,7 @@ export default function EditSharedProfile({
       {safeTags.map((t) => (
         <span
           key={t}
-          className={`flex h-[24px] items-center justify-center rounded-full border px-[20px] font-inter text-[15px] font-normal leading-[140%] ${tone.tag}`}
+          className={`flex h-[24px] items-center justify-center rounded-full border px-[20px] font-inter text-[14px] font-normal leading-[140%] ${tone.tag}`}
           style={{ color: tone.hex }}
         >
           {t}
@@ -545,6 +546,7 @@ export default function EditSharedProfile({
                       onChange={onChangeMerchTags}
                       layout="inlineLeft"
                       isDarkBanner={bannerIsDark}
+                      tagClassName={PUBLISHED_TAG_SIZE}
                     />
                   ) : (
                     publishedTags("w-full justify-center")
@@ -653,7 +655,7 @@ export default function EditSharedProfile({
             onPick={openFilePicker}
             onDrop={onDrop}
             onDragOver={onDragOver}
-            className="h-[100px] w-[100px] rounded-[12px] border border-[#A5A5A5]/50 bg-white"
+            className="h-[100px] w-[100px] rounded-[12px] bg-white"
             pencilClassName="h-[24px] w-[24px]"
             empty={
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -667,79 +669,77 @@ export default function EditSharedProfile({
           {/* Left: business name / links / merch */}
           <div className="flex min-h-[100px] min-w-0 flex-1 flex-col items-start justify-between gap-[10px]">
             {/* Half layout: leave room for the name/location/email corner */}
-            <div className={`flex w-full flex-col items-start gap-[10px] ${half ? "pr-[210px]" : ""}`}>
+            <div className={`w-full ${half ? "pr-[210px]" : ""}`}>
               <PortfolioField label="business name" editable={editable} isDark={bannerIsDark} indicatorPlacement="inline">
                 <input
                   {...field(localBusiness, BUSINESS_PLACEHOLDER, setLocalBusiness, onChangeBusinessName)}
                   className={`w-full bg-transparent font-inter text-[22px] font-normal leading-[27px] outline-none ${toneFor(localBusiness, BUSINESS_PLACEHOLDER)} ${tone.placeholder}`}
                 />
               </PortfolioField>
-
-            {editable ? (
-              <div className={`w-full ${merchPickerClass}`}>
-                <MerchTagPicker
-                  singleLine
-                  maxTags={MAX_TAGS}
-                  onMerchClick={onMerchClick}
-                  layout="inlineLeft"
-                  value={merchTags}
-                  onChange={onChangeMerchTags}
-                  isDarkBanner={bannerIsDark}
-                />
-              </div>
-            ) : (
-              publishedTags("gap-[10px]")
-            )}
             </div>
 
-            {editable ? (
-              <div className={merchPickerClass}>
-                <MerchTagPicker
-                  maxTags={MAX_TAGS}
-                  onMerchClick={onMerchClick}
-                  layout="inlineLeft"
-                  value={merchTags}
-                  onChange={onChangeMerchTags}
-                  isDarkBanner={bannerIsDark}
-                />
-              </div>
-            ) : (
-              publishedTags("gap-[10px]")
-            )}
+            {showLinksRow ? (
+              editable ? (
+                <div className="flex items-center">
+                  <LinkPicker onAddLinkClick={onAddLinkClick} value={linksValue} onChange={onChangeLinks} bannerIsDark={bannerIsDark} />
+                </div>
+              ) : (
+                publishedLinks("gap-[10px]", "h-[22px] w-[22px] [&_svg]:!h-[22px] [&_svg]:!w-[22px]")
+              )
+            ) : null}
+
+            {showTags ? (
+              editable ? (
+                <div className={`w-full ${merchPickerClass}`}>
+                  <MerchTagPicker
+                    singleLine
+                    maxTags={MAX_TAGS}
+                    onMerchClick={onMerchClick}
+                    layout="inlineLeft"
+                    value={merchTags}
+                    onChange={onChangeMerchTags}
+                    isDarkBanner={bannerIsDark}
+                    tagClassName={PUBLISHED_TAG_SIZE}
+                  />
+                </div>
+              ) : (
+                publishedTags("gap-[10px]")
+              )
+            ) : null}
           </div>
 
           {/* Right: name / location / email */}
           <div
             className={
               half
-                ? "absolute right-0 top-0 flex flex-col items-end"
+                ? "absolute right-0 top-0 flex flex-col items-end gap-[4px]"
                 : "flex shrink-0 flex-col items-end"
             }
           >
             <PortfolioField label="your name" editable={editable} isDark={bannerIsDark} indicatorPlacement="trailing">
               <input
                 {...field(localName, NAME_PLACEHOLDER, setLocalName, onChangeDisplayName)}
-                className={`w-full bg-transparent text-right font-inter text-[15px] font-normal leading-[140%] outline-none ${tone.primary} ${tone.placeholder}`}
+                className={`block h-[18px] w-full p-0 bg-transparent text-right font-inter text-[15px] font-normal leading-[18px] outline-none ${tone.primary} ${tone.placeholder}`}
               />
             </PortfolioField>
 
-            <div className="relative flex w-full justify-end">
+            <div className="relative flex h-[18px] w-full items-center justify-end">
               <span
                 ref={locationMeasureRef}
                 aria-hidden="true"
-                className="absolute -left-[9999px] top-0 whitespace-pre font-inter text-[15px] font-normal leading-[140%]"
+                className="absolute -left-[9999px] top-0 whitespace-pre font-inter text-[15px] font-normal leading-[18px]"
               >
                 {localLocation}
               </span>
               <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation} indicatorPlacement="trailing">
-                <div className="flex w-full items-center justify-end">
+                <div className="flex h-[18px] w-full items-center justify-end">
                   <span className={`mr-[5px] inline-flex shrink-0 items-center ${tone.secondary} [&_path]:fill-current`}>
                     <LocationIcon className="h-[12px] w-[12px]" />
                   </span>
                   <input
                     {...field(localLocation, LOCATION_PLACEHOLDER, setLocalLocation, onChangeLocationText)}
                     style={{ width: `${locationPxWidth}px` }}
-                    className={`${half ? "max-w-[180px]" : "max-w-[238px]"} bg-transparent text-right font-inter text-[15px] font-normal leading-[140%] outline-none ${tone.secondary} ${tone.placeholder}`}
+                    className={`${half ? "max-w-[180px]" : "max-w-[238px]"} block h-[18px] p-0 bg-transparent text-right font-inter text-[15px] font-normal leading-[18px] outline-none ${tone.secondary} ${tone.placeholder}`}
                   />
                 </div>
               </PortfolioField>
@@ -747,11 +747,11 @@ export default function EditSharedProfile({
 
             <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail} indicatorPlacement="trailing">
               {!editable && publicEmailSlot !== undefined ? (
-                <div className={tone.secondary}>{publicEmailSlot}</div>
+                <div className={`font-inter text-[15px] leading-[18px] ${tone.secondary}`}>{publicEmailSlot}</div>
               ) : (
                 <input
                   {...field(localEmail, EMAIL_PLACEHOLDER, setLocalEmail, onChangeEmail)}
-                  className={`w-full bg-transparent text-right font-inter text-[15px] font-normal leading-[140%] outline-none ${tone.secondary} ${tone.placeholder}`}
+                  className={`block h-[18px] w-full p-0 bg-transparent text-right font-inter text-[15px] font-normal leading-[18px] outline-none ${tone.secondary} ${tone.placeholder}`}
                 />
               )}
             </PortfolioField>
