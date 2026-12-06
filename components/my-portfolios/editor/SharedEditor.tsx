@@ -6,7 +6,7 @@ import KonfolioLogoInline from "@/components/my-portfolios/KonfolioLogoInline";
 import { useKonfolioDraftStore } from "@/stores/konfolioDraftStore";
 import KonfolioExitGuard from "@/components/my-portfolios/KonfolioExitGuard";
 import EditSharedProfile from "@/components/my-portfolios/shared/EditSharedProfile";
-import EditSharedImageGrid from "@/components/my-portfolios/shared/EditSharedImageGrid";
+import EditSharedImageGrid, { SHARED_PERSON_SLOTS } from "@/components/my-portfolios/shared/EditSharedImageGrid";
 import PublishPopover from "@/components/my-portfolios/editor/PublishPopover";
 import PublishMissingFieldsPopover from "@/components/my-portfolios/editor/PublishMissingFieldsPopover";
 import ArrowLeft from "@/components/icons/ArrowLeft";
@@ -21,12 +21,6 @@ type ExportType = KonfolioExportType;
 const TEMPLATE = "shared";
 const GRID_SLOTS = 8;
 const BACK_HREF = "/my-portfolios";
-
-// Mobile: which grid slots sit under each person (matches their half of the laptop grid)
-const PERSON_SLOTS: [number[], number[]] = [
-  [0, 1, 4, 5],
-  [2, 3, 6, 7],
-];
 
 // Current + legacy email placeholders (treated as "not filled in")
 const PLACEHOLDER_EMAILS = new Set(["myaddress@email.com", "myemailaddress@konfolio.com"]);
@@ -379,145 +373,32 @@ export default function SharedEditor({ draftId, readOnly = false }: Props) {
       if (partnerImageUrl.startsWith("blob:")) partnerImageUrl = await upload(partnerImageUrl);
       const partnerContent: SharedPartner = { ...partner, profileImageUrl: partnerImageUrl };
 
+      // Saved payload (same fields as the dirty-check snapshot)
+      const content = {
+        bannerColor: draft.bannerColor,
+        backgroundColor: draft.backgroundColor,
+        bannerSwatches,
+        backgroundSwatches,
+        profileImageUrl,
+        businessName: draft.businessName,
+        displayName: draft.displayName,
+        locationText: draft.locationText,
+        email: draft.email,
+        links: draft.links,
+        merchTags: draft.merchTags,
+        previousVends: draft.previousVends,
+        showLocation: draft.showLocation,
+        showEmail: draft.showEmail,
+        partner: partnerContent,
+        images,
+      };
+
       patchDraft(draftId, {
         images,
         profileImageUrl,
         partner: partnerContent,
         explore_enabled: allowExploreSearch,
       });
-
-        // Mobile: a person's 4 images, shown under their profile while it's expanded
-  const mobileImages = (person: 0 | 1) =>
-    mobileExpanded[person] ? (
-      <div className="w-full lg:hidden">
-        <EditSharedImageGrid
-          variant="person"
-          slots={PERSON_SLOTS[person]}
-          editable={!readOnly}
-          backgroundIsDark={backgroundIsDark}
-          images={draft.images}
-          onChangeImages={readOnly ? undefined : (images) => patchDraft(draftId, { images })}
-        />
-      </div>
-    ) : null;
-
-  const content = (
-    <main
-      className={`flex min-h-screen w-full flex-col justify-center overflow-x-hidden lg:block ${readOnly ? "" : "pb-[90px] lg:pb-0"}`}
-      style={{ backgroundColor: draft.backgroundColor }}
-    >
-      {/* Mobile: stacked person sections. Laptop: both profiles side by side on the banner */}
-      <div
-        className="relative w-full lg:bg-[var(--banner)] lg:px-6 lg:py-5 min-[1190px]:px-0"
-        style={{ "--banner": draft.bannerColor } as CSSProperties}
-      >
-        {!readOnly ? (
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={goBack}
-            className={`absolute left-[28px] top-1/2 z-[20] hidden h-[30px] w-[30px] -translate-y-1/2 cursor-pointer items-center justify-center min-[1300px]:flex min-[1440px]:left-[100px] ${
-              bannerIsDark ? "text-white [&_path]:stroke-white" : "text-[#262626] [&_path]:stroke-[#262626]"
-            }`}
-          >
-            <ArrowLeft className="h-[30px] w-[30px]" />
-          </button>
-        ) : null}
-
-        <div className="mx-auto flex w-full max-w-[1141px] flex-col lg:grid lg:grid-cols-2 lg:gap-[15px]">
-          {/* Person 1: the account's own info */}
-          <div className="flex flex-col">
-            <EditSharedProfile
-              {...commonProps}
-              personLabel="Person 1"
-              profileImageUrl={draft.profileImageUrl}
-              businessName={draft.businessName}
-              displayName={draft.displayName}
-              locationText={draft.locationText}
-              email={draft.email}
-              linksValue={draft.links}
-              merchTags={draft.merchTags}
-              previousVends={draft.previousVends}
-              mobileExpanded={mobileExpanded[0]}
-              onToggleMobile={() => toggleMobile(0)}
-              onBack={goBack}
-              onChangePreviousVends={(vals) => patchDraft(draftId, { previousVends: vals })}
-              onChangeBannerColor={(hex) => patchDraft(draftId, { bannerColor: hex })}
-              onChangeBackgroundColor={(hex) => patchDraft(draftId, { backgroundColor: hex })}
-              onChangeBannerSwatches={(next) => patchDraft(draftId, { bannerSwatches: next })}
-              onChangeBackgroundSwatches={(next) => patchDraft(draftId, { backgroundSwatches: next })}
-              onChangeProfileImage={(_file, objectUrl) => patchDraft(draftId, { profileImageUrl: objectUrl })}
-              onChangeBusinessName={(val) => patchDraft(draftId, { businessName: val })}
-              onChangeDisplayName={(val) => patchDraft(draftId, { displayName: val })}
-              onChangeLocationText={(val) => patchDraft(draftId, { locationText: val })}
-              onChangeEmail={(val) => patchDraft(draftId, { email: val })}
-              onChangeLinks={(next) => patchDraft(draftId, { links: next })}
-              onChangeMerchTags={(next) => patchDraft(draftId, { merchTags: next })}
-              publishLabel={readOnly ? "" : "Publish"}
-              onPublish={() => onPressPublishWithValidation()}
-              onOpenPreview={() => window.open(`/my-portfolios/${draftId}/preview`, "_blank", "noopener,noreferrer")}
-            />
-            {mobileImages(0)}
-          </div>
-
-          {/* Person 2: the collaborator. 30px gap on mobile only while Person 1 is collapsed */}
-          <div className={`flex flex-col lg:mt-0 ${mobileExpanded[0] ? "" : "mt-[30px]"}`}>
-            <EditSharedProfile
-              {...commonProps}
-              personLabel="Person 2"
-              showToolbar={false}
-              profileImageUrl={partner.profileImageUrl}
-              businessName={partner.businessName}
-              displayName={partner.displayName}
-              locationText={partner.locationText}
-              email={partner.email}
-              linksValue={partner.links}
-              merchTags={partner.merchTags}
-              previousVends={partner.previousVends}
-              mobileExpanded={mobileExpanded[1]}
-              onToggleMobile={() => toggleMobile(1)}
-              onChangePreviousVends={(vals) => patchPartner({ previousVends: vals })}
-              onChangeProfileImage={(_file, objectUrl) => patchPartner({ profileImageUrl: objectUrl })}
-              onChangeBusinessName={(val) => patchPartner({ businessName: val })}
-              onChangeDisplayName={(val) => patchPartner({ displayName: val })}
-              onChangeLocationText={(val) => patchPartner({ locationText: val })}
-              onChangeEmail={(val) => patchPartner({ email: val })}
-              onChangeLinks={(next) => patchPartner({ links: next })}
-              onChangeMerchTags={(next) => patchPartner({ merchTags: next })}
-            />
-            {mobileImages(1)}
-          </div>
-        </div>
-      </div>
-
-      {/* Laptop: shared 4×2 grid + each person's previous vends */}
-      <div className="mx-auto hidden w-full max-w-[1512px] flex-col items-center lg:flex">
-        <EditSharedImageGrid
-          editable={!readOnly}
-          backgroundIsDark={backgroundIsDark}
-          images={draft.images}
-          onChangeImages={readOnly ? undefined : (images) => patchDraft(draftId, { images })}
-          previousVends={draft.previousVends}
-          onChangePreviousVends={readOnly ? undefined : (vals) => patchDraft(draftId, { previousVends: vals })}
-          partnerPreviousVends={partner.previousVends}
-          onChangePartnerPreviousVends={readOnly ? undefined : (vals) => patchPartner({ previousVends: vals })}
-        />
-      </div>
-
-      {/* Mobile published footer (laptop's is inside the grid) */}
-      {readOnly ? (
-        <div className={`flex w-full justify-center py-5 lg:hidden ${mobileExpanded[1] ? "" : "mt-[30px]"}`}>
-          <KonfolioLogoInline color={backgroundIsDark ? "#FFFFFF" : "#262626"} />
-        </div>
-      ) : null}
-
-      {!readOnly && (
-        <>
-          {/* PublishMissingFieldsPopover + PublishPopover — unchanged */}
-        </>
-      )}
-    </main>
-  );
 
       const saveRes = await fetch(`/api/konfolios/${draftId}`, {
         method: "PATCH",
@@ -618,7 +499,7 @@ export default function SharedEditor({ draftId, readOnly = false }: Props) {
     };
   }, [onPressPublishWithValidation, readOnly]);
 
-  if (!draft || draft.template !== TEMPLATE) return null;
+    if (!draft || draft.template !== TEMPLATE) return null;
 
   const isOptionalOnlyMode =
     !readOnly && missingOpen && missingRequired.length === 0 && missingOptional.length > 0;
@@ -636,15 +517,39 @@ export default function SharedEditor({ draftId, readOnly = false }: Props) {
     mobileCollapsed: true,
   };
 
+  const footer = (className = "") => (
+    <div className={`flex w-full justify-center py-5 lg:hidden ${className}`}>
+      <KonfolioLogoInline color={backgroundIsDark ? "#FFFFFF" : "#262626"} />
+    </div>
+  );
+
+  // Mobile/tablet: a person's 4 images + footer, shown while their accordion is open
+  const personImages = (person: 0 | 1) =>
+    mobileExpanded[person] ? (
+      <div className="w-full lg:hidden">
+        <div style={{ backgroundColor: draft.bannerColor }}>
+          <EditSharedImageGrid
+            variant="person"
+            slots={SHARED_PERSON_SLOTS[person]}
+            editable={!readOnly}
+            backgroundIsDark={backgroundIsDark}
+            images={draft.images}
+            onChangeImages={readOnly ? undefined : (images) => patchDraft(draftId, { images })}
+          />
+        </div>
+        {footer()}
+      </div>
+    ) : null;
+
   const content = (
     <main
-      className="min-h-screen w-full overflow-x-hidden"
+      className={`flex min-h-screen w-full flex-col justify-center overflow-x-hidden lg:block ${readOnly ? "" : "pb-[90px] lg:pb-0"}`}
       style={{ backgroundColor: draft.backgroundColor }}
     >
-      {/* Profiles: stacked on mobile, side by side on laptop */}
+      {/* Mobile: stacked accordions. Tablet: 2 columns. Laptop: both profiles on the banner */}
       <div
-        className="relative w-full lg:px-6 lg:py-5 min-[1190px]:px-0"
-        style={{ backgroundColor: draft.bannerColor }}
+        className="relative w-full sm:p-5 lg:bg-[var(--banner)] lg:px-6 lg:py-5 min-[1190px]:px-0"
+        style={{ "--banner": draft.bannerColor } as CSSProperties}
       >
         {!readOnly ? (
           <button
@@ -659,41 +564,44 @@ export default function SharedEditor({ draftId, readOnly = false }: Props) {
           </button>
         ) : null}
 
-        <div className="mx-auto flex w-full max-w-[1141px] flex-col lg:grid lg:grid-cols-2 lg:gap-[20px]">
+        <div className="mx-auto flex w-full max-w-[1141px] flex-col sm:grid sm:grid-cols-2 sm:items-start sm:gap-[38px] lg:items-stretch lg:gap-[15px]">
           {/* Person 1: the account's own info */}
-          <EditSharedProfile
-            {...commonProps}
-            personLabel="Person 1"
-            profileImageUrl={draft.profileImageUrl}
-            businessName={draft.businessName}
-            displayName={draft.displayName}
-            locationText={draft.locationText}
-            email={draft.email}
-            linksValue={draft.links}
-            merchTags={draft.merchTags}
-            previousVends={draft.previousVends}
-            mobileExpanded={mobileExpanded[0]}
-            onToggleMobile={() => toggleMobile(0)}
-            onBack={goBack}
-            onChangePreviousVends={(vals) => patchDraft(draftId, { previousVends: vals })}
-            onChangeBannerColor={(hex) => patchDraft(draftId, { bannerColor: hex })}
-            onChangeBackgroundColor={(hex) => patchDraft(draftId, { backgroundColor: hex })}
-            onChangeBannerSwatches={(next) => patchDraft(draftId, { bannerSwatches: next })}
-            onChangeBackgroundSwatches={(next) => patchDraft(draftId, { backgroundSwatches: next })}
-            onChangeProfileImage={(_file, objectUrl) => patchDraft(draftId, { profileImageUrl: objectUrl })}
-            onChangeBusinessName={(val) => patchDraft(draftId, { businessName: val })}
-            onChangeDisplayName={(val) => patchDraft(draftId, { displayName: val })}
-            onChangeLocationText={(val) => patchDraft(draftId, { locationText: val })}
-            onChangeEmail={(val) => patchDraft(draftId, { email: val })}
-            onChangeLinks={(next) => patchDraft(draftId, { links: next })}
-            onChangeMerchTags={(next) => patchDraft(draftId, { merchTags: next })}
-            publishLabel={readOnly ? "" : "Publish"}
-            onPublish={() => onPressPublishWithValidation()}
-            onOpenPreview={() => window.open(`/my-portfolios/${draftId}/preview`, "_blank", "noopener,noreferrer")}
-          />
+          <div className="flex flex-col">
+            <EditSharedProfile
+              {...commonProps}
+              personLabel="Person 1"
+              profileImageUrl={draft.profileImageUrl}
+              businessName={draft.businessName}
+              displayName={draft.displayName}
+              locationText={draft.locationText}
+              email={draft.email}
+              linksValue={draft.links}
+              merchTags={draft.merchTags}
+              previousVends={draft.previousVends}
+              mobileExpanded={mobileExpanded[0]}
+              onToggleMobile={() => toggleMobile(0)}
+              onBack={goBack}
+              onChangePreviousVends={(vals) => patchDraft(draftId, { previousVends: vals })}
+              onChangeBannerColor={(hex) => patchDraft(draftId, { bannerColor: hex })}
+              onChangeBackgroundColor={(hex) => patchDraft(draftId, { backgroundColor: hex })}
+              onChangeBannerSwatches={(next) => patchDraft(draftId, { bannerSwatches: next })}
+              onChangeBackgroundSwatches={(next) => patchDraft(draftId, { backgroundSwatches: next })}
+              onChangeProfileImage={(_file, objectUrl) => patchDraft(draftId, { profileImageUrl: objectUrl })}
+              onChangeBusinessName={(val) => patchDraft(draftId, { businessName: val })}
+              onChangeDisplayName={(val) => patchDraft(draftId, { displayName: val })}
+              onChangeLocationText={(val) => patchDraft(draftId, { locationText: val })}
+              onChangeEmail={(val) => patchDraft(draftId, { email: val })}
+              onChangeLinks={(next) => patchDraft(draftId, { links: next })}
+              onChangeMerchTags={(next) => patchDraft(draftId, { merchTags: next })}
+              publishLabel={readOnly ? "" : "Publish"}
+              onPublish={() => onPressPublishWithValidation()}
+              onOpenPreview={() => window.open(`/my-portfolios/${draftId}/preview`, "_blank", "noopener,noreferrer")}
+            />
+            {personImages(0)}
+          </div>
 
-          {/* Person 2: the collaborator */}
-          <div className={`border-t lg:border-t-0 ${bannerIsDark ? "border-white/20" : "border-[#A5A5A5]/30"}`}>
+          {/* Person 2: the collaborator. 30px gap on mobile only while Person 1 is collapsed */}
+          <div className={`flex flex-col sm:mt-0 ${mobileExpanded[0] ? "" : "mt-[30px]"}`}>
             <EditSharedProfile
               {...commonProps}
               personLabel="Person 2"
@@ -717,12 +625,16 @@ export default function SharedEditor({ draftId, readOnly = false }: Props) {
               onChangeLinks={(next) => patchPartner({ links: next })}
               onChangeMerchTags={(next) => patchPartner({ merchTags: next })}
             />
+            {personImages(1)}
           </div>
         </div>
       </div>
 
-      {/* Shared image grid + each person's previous vends */}
-      <div className="mx-auto flex w-full max-w-[1512px] flex-col items-center">
+      {/* Both collapsed: one footer under the two headers */}
+      {!mobileExpanded[0] && !mobileExpanded[1] ? footer("mt-[30px]") : null}
+
+      {/* Laptop: shared 4×2 grid + each person's previous vends */}
+      <div className="mx-auto hidden w-full max-w-[1512px] flex-col items-center lg:flex">
         <EditSharedImageGrid
           editable={!readOnly}
           backgroundIsDark={backgroundIsDark}
