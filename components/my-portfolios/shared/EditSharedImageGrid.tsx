@@ -30,7 +30,7 @@ type Props = {
   onChangePreviousVends?: (vals: string[]) => void
   partnerPreviousVends?: string[]
   onChangePartnerPreviousVends?: (vals: string[]) => void
-  slots?: number[]
+  slots?: readonly number[]
   variant?: "full" | "person"
 }
 
@@ -43,6 +43,20 @@ const RECOMMENDED = [
   "Table Display or Product",
   "Your Product",
   "Table Display or Product",
+] as const
+
+// Mobile/tablet accordion: Partner 1 = left half of the laptop grid, Partner 2 = right half
+export const SHARED_PERSON_SLOTS = [
+  [0, 1, 4, 5],
+  [2, 3, 6, 7],
+] as const
+
+// Labels by position within one person's column
+const PERSON_RECOMMENDED = [
+  "Most Recent Work",
+  "Most Recent Work",
+  "Your Product",
+  "You & Table Display",
 ] as const
 
 const DEFAULT_EDITS: ImageEdits = {
@@ -487,16 +501,19 @@ export default function EditSharedImageGrid({
   const showPrevVendsSection = editable || previousVends.length > 0 || partnerPreviousVends.length > 0
 
   /* ---------- styles ---------- */
-  const cardShellClass = backgroundIsDark
+ const cardShellClass =
+  backgroundIsDark || isPerson
     ? "border-0 bg-[rgba(165,165,165,0.068)] backdrop-blur-[7.58px]"
     : "border-0 sm:border sm:border-white bg-[rgba(165,165,165,0.068)] backdrop-blur-[7.58px]"
 
-  const cardShellStyle: React.CSSProperties = backgroundIsDark
+const cardShellStyle: React.CSSProperties | undefined = isPerson
+  ? undefined // stacked edge-to-edge: no shadow bleeding between cards
+  : backgroundIsDark
     ? { boxShadow: "2px 4px 25px rgba(0,0,0,0.12)" }
     : {
-      boxShadow:
-        "2px 4px 25px rgba(165,165,165,0.1), inset 2.14645px 2.00046px 9.24px rgba(165,165,165,0.126), inset 1.21725px 1.13446px 4.62px rgba(165,165,165,0.126), inset 0 0 0 1px rgba(255,255,255,0.9)",
-    }
+        boxShadow:
+          "2px 4px 25px rgba(165,165,165,0.1), inset 2.14645px 2.00046px 9.24px rgba(165,165,165,0.126), inset 1.21725px 1.13446px 4.62px rgba(165,165,165,0.126), inset 0 0 0 1px rgba(255,255,255,0.9)",
+      }
 
   const gradientStyle: React.CSSProperties = {
     background: backgroundIsDark
@@ -522,30 +539,32 @@ export default function EditSharedImageGrid({
       ref={sectionRef}
       className={isPerson ? "flex w-full flex-col" : "mx-auto flex w-full flex-col items-center lg:pt-5"}
     >
-      <div className={isPerson ? "w-full sm:px-5" : "w-full sm:px-5 lg:px-6 min-[1190px]:px-0"}>
+      <div className={isPerson ? "w-full px-[4px]" : "w-full sm:px-5 lg:px-6 min-[1190px]:px-0"}>
         <div
           className={
             isPerson
-              ? "grid w-full grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-[15px]"
+              ? "grid w-full grid-cols-1 gap-0"
               : "mx-auto grid w-full max-w-[1141px] grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-[15px] lg:grid-cols-4"
           }
           style={isPerson ? undefined : fitStyle}
         >
-          {cells.map((cell, idx) => {
-            if (slots && !slots.includes(idx)) return null
+          {(slots ?? cells.map((_, i) => i)).map((idx, pos) => {
+            const cell = cells[idx]
+            if (!cell) return null
 
             const hasImage = Boolean(cell.src)
             const isEditorOpen = openEditorIdx === idx
-            // Right-hand column opens the popover leftward (position within what's shown)
-            const pos = slots ? slots.indexOf(idx) : idx
-            const placement: "right" | "left" = pos % 2 === 1 ? "left" : "right"
+            // Single column: always open leftward. Grid: right-hand column opens leftward
+            const placement: "right" | "left" = isPerson || pos % 2 === 1 ? "left" : "right"
             const imageHref = normalizePortfolioImageUrl(cell.href ?? "")
+            const recommended = (isPerson ? PERSON_RECOMMENDED[pos] : RECOMMENDED[idx]) ?? "Image"
+            const radius = isPerson ? "rounded-none" : "rounded-none sm:rounded-[15px]"
 
             return (
               <div
                 key={cell.id ?? String(idx)}
                 style={cardStyle}
-                className={`group relative aspect-[274/345] w-full overflow-visible rounded-none transition focus-within:z-[200] sm:rounded-[15px] ${isEditorOpen ? "z-[200]" : "z-0"}`}
+                className={`group relative aspect-[274/345] w-full overflow-visible ${radius} transition focus-within:z-[200] ${isEditorOpen ? "z-[200]" : "z-0"}`}
                 {...dragHandlers(idx)}
               >
                 {editable ? (
@@ -565,7 +584,7 @@ export default function EditSharedImageGrid({
                 ) : null}
 
                 <div
-                  className={`relative h-full w-full overflow-hidden rounded-none sm:rounded-[15px] ${cardShellClass}`}
+                  className={`relative h-full w-full overflow-hidden ${radius} ${cardShellClass}`}
                   style={cardShellStyle}
                 >
                   {editable ? (
@@ -607,7 +626,7 @@ export default function EditSharedImageGrid({
                       <div className="flex flex-col items-center gap-[7px]">
                         <p className={`m-0 text-center font-roboto text-[12px] leading-[14px] ${secondaryTextClass}`}>Recommended:</p>
                         <p className={`m-0 text-center font-roboto text-[17px] leading-[20px] ${secondaryTextClass}`}>
-                          {RECOMMENDED[idx] ?? "Image"}
+                          {recommended}
                         </p>
                       </div>
                     </div>
@@ -615,7 +634,7 @@ export default function EditSharedImageGrid({
 
                   {/* Title overlay: always on mobile/tablet, hover/focus on laptop */}
                   <div
-                    className="pointer-events-none absolute bottom-0 left-0 right-0 z-[2] flex h-[70px] flex-col items-start justify-end px-[15px] pb-[10px] pt-[12px] opacity-100 transition-opacity group-focus-within:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                    className={`pointer-events-none absolute bottom-0 left-0 right-0 z-[2] flex h-[70px] flex-col items-start justify-end px-[15px] pb-[10px] pt-[12px] opacity-100 transition-opacity group-focus-within:opacity-100 ${isPerson ? "" : "lg:opacity-0 lg:group-hover:opacity-100"}`}
                     style={gradientStyle}
                   >
                     <PortfolioImageText
@@ -667,7 +686,7 @@ export default function EditSharedImageGrid({
 
                     {isEditorOpen ? (
                       <EditImagePopover
-                        title={`Recommended - ${RECOMMENDED[idx] ?? "Image"}`}
+                        title={`Recommended - ${recommended}`}
                         imageSrc={cell.src}
                         onClose={() => setOpenEditorIdx(null)}
                         placement={placement}

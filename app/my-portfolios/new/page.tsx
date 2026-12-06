@@ -11,8 +11,7 @@ import { useOnboardingDraft } from "@/stores/onboardingDraft"
 import { useKonfolioDraftStore } from "@/stores/konfolioDraftStore"
 import { createDraftFromProfile } from "@/components/my-portfolios/editor/adapters/fromProfile"
 import { fromOnboardingToSquareDraft } from "@/components/my-portfolios/editor/adapters/fromOnboarding"
-
-type TemplateType = "square" | "portrait" | "shared"
+import type { KonfolioDraft, TemplateType } from "@/components/my-portfolios/editor/editorTypes"
 
 function makeId() {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now())
@@ -20,7 +19,7 @@ function makeId() {
 
 function parseTemplateParam(v: string | null): TemplateType | null {
   if (!v) return null
-  if (v === "square" || v === "portrait") return v
+  if (v === "square" || v === "portrait" || v === "shared") return v
   return null
 }
 
@@ -91,17 +90,15 @@ function NewKonfolioInner() {
 
   const createAndGo = (template: TemplateType, source: "query" | "click") => {
     const id = makeId()
+    let draft: KonfolioDraft
 
     if (template === "square") {
       const o = useOnboardingDraft.getState()
-
-      console.log("[NEW] createAndGo", { source, template, hasOnboardingHydrated, onboardingSnapshot: o })
-
       const useOnboarding = hasMeaningfulOnboarding(o)
 
-      console.log("[NEW] hasMeaningfulOnboarding?", useOnboarding)
+      console.log("[NEW] createAndGo", { source, template, useOnboarding })
 
-      const draft = useOnboarding
+      draft = useOnboarding
         ? fromOnboardingToSquareDraft({
             id,
             onboarding: {
@@ -119,25 +116,11 @@ function NewKonfolioInner() {
             },
           })
         : createDraftFromProfile({ id, template: "square" })
-
-      console.log("[NEW] draft built:", {
-        debugSource: useOnboarding ? "fromOnboardingToSquareDraft" : "createDraftFromProfile",
-        businessName: draft.businessName,
-        displayName: draft.displayName,
-        locationText: draft.locationText,
-        email: draft.email,
-        merchTagsCount: draft.merchTags.length,
-        prevVendsCount: draft.previousVends.length,
-        activeLinksCount: draft.links.activeKeys.length,
-        profileImageUrl: draft.profileImageUrl,
-      })
-
-      setDraft(id, draft)
-      router.push(`/my-portfolios/${id}/edit`)
-      return
+    } else {
+      // Keep "portrait" / "shared" instead of forcing portrait
+      draft = createDraftFromProfile({ id, template })
     }
 
-    const draft = createDraftFromProfile({ id, template: "portrait" })
     setDraft(id, draft)
     router.push(`/my-portfolios/${id}/edit`)
   }
