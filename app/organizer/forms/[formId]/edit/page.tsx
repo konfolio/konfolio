@@ -34,6 +34,8 @@ import {
 import EventCalendar from "@/components/forms/EventCalendar";
 import { formatEventDateRange } from "@/lib/eventDates";
 
+import { PageTabs, removePage, swapPages} from "@/components/forms/FormBuilderParts"
+
 const reindex = (list: Field[]) => list.map((f, i) => (f.sortOrder === i ? f : { ...f, sortOrder: i }));
 
 /** Blocks across the whole form; a block never spans pages */
@@ -91,21 +93,30 @@ const conditionDomId = (fieldKey: string, value: string) => `cond-${fieldKey}-${
 const childrenOf = (list: Field[], parent: Field, values?: Set<string>) =>
   parent.field_key
     ? list.filter(
-        (f) => f.conditional?.fieldKey === parent.field_key && (!values || values.has(f.conditional.value)),
-      )
+      (f) => f.conditional?.fieldKey === parent.field_key && (!values || values.has(f.conditional.value)),
+    )
     : [];
 
 /* ---------- Pieces ---------- */
 function PageNavigator({
   pageCount,
   activePage,
+  menuSide,
+  deleteBlocker,
   onSelect,
   onAdd,
+  onMovePage,
+  onDeletePage,
 }: {
   pageCount: number;
   activePage: number;
+  /** Which side of the page numbers the hover menu opens on */
+  menuSide: "top" | "bottom";
+  deleteBlocker: (page: number) => string | null;
   onSelect: (page: number) => void;
   onAdd: () => void;
+  onMovePage: (page: number, dir: -1 | 1) => void;
+  onDeletePage: (page: number) => void;
 }) {
   return (
     <nav
@@ -122,19 +133,15 @@ function PageNavigator({
         <ChevronLeft className="h-5 w-5" strokeWidth={1.5} />
       </button>
       <span>Pages</span>
-      {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => (
-        <button
-          key={p}
-          type="button"
-          aria-current={p === activePage ? "page" : undefined}
-          onClick={() => onSelect(p)}
-          className={`min-w-[28px] cursor-pointer border-b pb-[2px] ${
-            p === activePage ? "border-[#262626]" : "border-transparent hover:border-[#D3D3D3]"
-          }`}
-        >
-          {p}
-        </button>
-      ))}
+      <PageTabs
+        pageCount={pageCount}
+        activePage={activePage}
+        menuSide={menuSide}
+        deleteBlocker={deleteBlocker}
+        onSelect={onSelect}
+        onMove={onMovePage}
+        onDelete={onDeletePage}
+      />
       <button
         type="button"
         aria-label="Add page"
@@ -287,7 +294,6 @@ export default function EditOrganizerFormPage() {
   };
 
   const [openingPreview, setOpeningPreview] = useState(false);
-  const [minPages, setMinPages] = useState(1);
   const [activePage, setActivePage] = useState(1);
   const [appCount, setAppCount] = useState(0);
   const [setLimitOpen, setSetLimitOpen] = useState(false);
@@ -313,8 +319,13 @@ export default function EditOrganizerFormPage() {
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
 
-  // Empty pages only live in this session; pages with fields come from the data
-  const pageCount = Math.max(minPages, ...fields.map((f) => f.page ?? 1));
+  // Every page has at least one question, so pages come straight from the data
+  const pageCount = Math.max(1, ...fields.map((f) => f.page ?? 1));
+
+  // If the current page disappears (e.g. undoing "add page"), step back to the last one
+  useEffect(() => {
+    if (activePage > pageCount) setActivePage(pageCount);
+  }, [activePage, pageCount]);
 
   /** Premade questions that were deleted from the form */
   const missingPresets = useMemo(() => missingCommonQuestions(fields), [fields]);
@@ -442,8 +453,8 @@ export default function EditOrganizerFormPage() {
   }, [calendarOpen]);
 
   const syncHistory = () => {
-  setCanUndo(history.current.past.length > 0);
-  setCanRedo(history.current.future.length > 0);
+    setCanUndo(history.current.past.length > 0);
+    setCanRedo(history.current.future.length > 0);
   };
 
   /** Sets fields, keeps the ref in step, and saves */
@@ -610,12 +621,12 @@ export default function EditOrganizerFormPage() {
       const newField = (type: string): Field =>
         type === MEDIA_TYPE
           ? {
-              ...makeField("plain_text", page),
-              type: MEDIA_TYPE as Field["type"],
-              label: "",
-              placeholder: "",
-              required: false,
-            }
+            ...makeField("plain_text", page),
+            type: MEDIA_TYPE as Field["type"],
+            label: "",
+            placeholder: "",
+            required: false,
+          }
           : makeField(type, page);
 
       let created =
@@ -638,54 +649,54 @@ export default function EditOrganizerFormPage() {
       return [...base.slice(0, at), ...created, ...base.slice(at)];
     });
 
-    const moveBlock = (firstId: string, dir: -1 | 1) =>
-      commitFields((prev) => {
-        const blocks = toBlocks(prev);
-        const from = blocks.findIndex((b) => b.items.some((f) => f.id === firstId));
-        const to = from + dir;
-        if (from === -1 || to < 0 || to >= blocks.length) return prev;
-        if ((blocks[to].items[0].page ?? 1) !== (blocks[from].items[0].page ?? 1)) return prev;
-        [blocks[from], blocks[to]] = [blocks[to], blocks[from]];
-        return blocks.flatMap((b) => b.items);
-      });
+  const moveBlock = (firstId: string, dir: -1 | 1) =>
+    commitFields((prev) => {
+      const blocks = toBlocks(prev);
+      const from = blocks.findIndex((b) => b.items.some((f) => f.id === firstId));
+      const to = from + dir;
+      if (from === -1 || to < 0 || to >= blocks.length) return prev;
+      if ((blocks[to].items[0].page ?? 1) !== (blocks[from].items[0].page ?? 1)) return prev;
+      [blocks[from], blocks[to]] = [blocks[to], blocks[from]];
+      return blocks.flatMap((b) => b.items);
+    });
 
-    /** Swaps a field with its neighbour inside the same block (left = -1, right = 1) */
-    const moveField = (id: string, dir: -1 | 1) =>
-      commitFields((prev) => {
-        const blocks = toBlocks(prev);
-        const block = blocks.find((b) => b.items.some((f) => f.id === id));
-        if (!block) return prev;
-        const from = block.items.findIndex((f) => f.id === id);
-        const to = from + dir;
-        if (to < 0 || to >= block.items.length) return prev;
-        [block.items[from], block.items[to]] = [block.items[to], block.items[from]];
-        return blocks.flatMap((b) => b.items);
-      });
+  /** Swaps a field with its neighbour inside the same block (left = -1, right = 1) */
+  const moveField = (id: string, dir: -1 | 1) =>
+    commitFields((prev) => {
+      const blocks = toBlocks(prev);
+      const block = blocks.find((b) => b.items.some((f) => f.id === id));
+      if (!block) return prev;
+      const from = block.items.findIndex((f) => f.id === id);
+      const to = from + dir;
+      if (to < 0 || to >= block.items.length) return prev;
+      [block.items[from], block.items[to]] = [block.items[to], block.items[from]];
+      return blocks.flatMap((b) => b.items);
+    });
 
-    /** Follow-up count per option for a question */
-    const followUpCounts = (field: Field) => {
-      const counts: Record<string, number> = {};
-      if (!field.field_key) return counts;
-      for (const f of fields) {
-        if (f.conditional?.fieldKey === field.field_key) {
-          counts[f.conditional.value] = (counts[f.conditional.value] ?? 0) + 1;
-        }
+  /** Follow-up count per option for a question */
+  const followUpCounts = (field: Field) => {
+    const counts: Record<string, number> = {};
+    if (!field.field_key) return counts;
+    for (const f of fields) {
+      if (f.conditional?.fieldKey === field.field_key) {
+        counts[f.conditional.value] = (counts[f.conditional.value] ?? 0) + 1;
       }
-      return counts;
-    };
+    }
+    return counts;
+  };
 
-    /** Adds a follow-up for one answer, or jumps to the existing card */
-    const addFollowUp = (parentId: string, option: string) => {
-      const list = fieldsRef.current;
-      const parent = list.find((f) => f.id === parentId);
-      if (!parent || !option.trim()) return;
+  /** Adds a follow-up for one answer, or jumps to the existing card */
+  const addFollowUp = (parentId: string, option: string) => {
+    const list = fieldsRef.current;
+    const parent = list.find((f) => f.id === parentId);
+    if (!parent || !option.trim()) return;
 
-      if (parent.field_key && childrenOf(list, parent, new Set([option])).length > 0) {
-        document
-          .getElementById(conditionDomId(parent.field_key, option))
-          ?.scrollIntoView({ behavior: "smooth", block: "center" });
-        return;
-      }
+    if (parent.field_key && childrenOf(list, parent, new Set([option])).length > 0) {
+      document
+        .getElementById(conditionDomId(parent.field_key, option))
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
 
     commitFields((prev) => {
       const i = prev.findIndex((f) => f.id === parentId);
@@ -725,132 +736,168 @@ export default function EditOrganizerFormPage() {
     });
   };
 
-    /* ---------- Form actions ---------- */
-    const handlePreview = async () => {
-      if (!formData || uploadingImage || previewInFlight.current) return;
-      const previewTab = window.open("", "_blank");
-      if (!previewTab) {
-        alert("Please allow pop-ups to open the form preview.");
-        return;
+  /** Adds a page that starts with one free-response question */
+  const addPage = () => {
+    const page = pageCount + 1;
+    commitFields((prev) => [...prev, makeField("short_text", page)]);
+    setActivePage(page);
+  };
+
+  /** Why a page can't be deleted, or null */
+  const pageDeleteBlocker = (page: number) => {
+    if (pageCount <= 1) return "A form needs at least one page";
+    if (fields.some((f) => (f.page ?? 1) === page && PROTECTED_FIELD_KEYS.includes(f.field_key))) {
+      return "This page has required questions";
+    }
+    return null;
+  };
+
+  /** Swaps a page with its neighbour */
+  const movePage = (page: number, dir: -1 | 1) => {
+    const target = page + dir;
+    if (target < 1 || target > pageCount) return;
+    commitFields((prev) => swapPages(prev, page, target));
+    // Keep showing the same content
+    setActivePage((p) => (p === page ? target : p === target ? page : p));
+  };
+
+  /** Deletes a page and its questions (plus follow-ups that depend on them); later pages shift down */
+  const deletePage = (page: number) => {
+    if (pageDeleteBlocker(page)) return;
+    const list = fieldsRef.current;
+    const ids = list.filter((f) => (f.page ?? 1) === page).map((f) => f.id);
+    const total = withDependents(list, ids).length;
+    if (!window.confirm(`Delete page ${page} and its ${total} question${total === 1 ? "" : "s"}?`)) return;
+    commitFields((prev) => removePage(prev, page, new Set(withDependents(prev, ids))));
+    setActivePage((p) => (p >= page ? Math.max(1, p - 1) : p));
+  };
+
+  /* ---------- Form actions ---------- */
+  const handlePreview = async () => {
+    if (!formData || uploadingImage || previewInFlight.current) return;
+    const previewTab = window.open("", "_blank");
+    if (!previewTab) {
+      alert("Please allow pop-ups to open the form preview.");
+      return;
+    }
+    previewTab.opener = null;
+    previewInFlight.current = true;
+    setOpeningPreview(true);
+    try {
+      const res = await enqueueSave({
+        fields,
+        tags,
+        description,
+        event_date_start: eventDateStart || null,
+        event_date_end: eventDateEnd || null,
+        is_recurring: isRecurring,
+        recurrence_text: recurrenceText,
+        event_address: eventAddress,
+        cover_image_url: coverImageUrl,
+      });
+      if (!res.ok) throw new Error("Could not save the latest form changes.");
+      previewTab.location.replace(`/organizer/forms/${formId}/preview`);
+    } catch (error) {
+      previewTab.close();
+      alert(error instanceof Error ? error.message : "Unable to open the form preview.");
+    } finally {
+      previewInFlight.current = false;
+      setOpeningPreview(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    setPublishing(true);
+    try {
+      const res = await fetch(`/api/forms/${formId}/publish`, { method: "POST" });
+      const json = await res.json();
+      if (res.ok) {
+        setPublicUrl(json.publicUrl);
+        setPublishOpen(true);
+      } else {
+        console.error("Publish failed:", json.error);
       }
-      previewTab.opener = null;
-      previewInFlight.current = true;
-      setOpeningPreview(true);
-      try {
-        const res = await enqueueSave({
-          fields,
-          tags,
-          description,
-          event_date_start: eventDateStart || null,
-          event_date_end: eventDateEnd || null,
-          is_recurring: isRecurring,
-          recurrence_text: recurrenceText,
-          event_address: eventAddress,
-          cover_image_url: coverImageUrl,
-        });
-        if (!res.ok) throw new Error("Could not save the latest form changes.");
-        previewTab.location.replace(`/organizer/forms/${formId}/preview`);
-      } catch (error) {
-        previewTab.close();
-        alert(error instanceof Error ? error.message : "Unable to open the form preview.");
-      } finally {
-        previewInFlight.current = false;
-        setOpeningPreview(false);
-      }
-    };
+    } finally {
+      setPublishing(false);
+    }
+  };
 
-    const handlePublish = async () => {
-      setPublishing(true);
-      try {
-        const res = await fetch(`/api/forms/${formId}/publish`, { method: "POST" });
-        const json = await res.json();
-        if (res.ok) {
-          setPublicUrl(json.publicUrl);
-          setPublishOpen(true);
-        } else {
-          console.error("Publish failed:", json.error);
-        }
-      } finally {
-        setPublishing(false);
-      }
-    };
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImage(true);
+    try {
+      const { supabase } = await import("@/lib/supabase/browser");
+      const ext = file.name.split(".").pop();
+      const path = `form-covers/${formId}.${ext}`;
+      const { error: uploadErr } = await supabase.storage
+        .from("konfolio-images")
+        .upload(path, file, { upsert: true });
+      if (uploadErr) throw uploadErr;
+      const { data } = supabase.storage.from("konfolio-images").getPublicUrl(path);
+      setCoverImageUrl(data.publicUrl);
+      await saveFormMeta({ cover_image_url: data.publicUrl });
+    } catch (err) {
+      console.error("Image upload failed:", err);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
-    const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      setUploadingImage(true);
-      try {
-        const { supabase } = await import("@/lib/supabase/browser");
-        const ext = file.name.split(".").pop();
-        const path = `form-covers/${formId}.${ext}`;
-        const { error: uploadErr } = await supabase.storage
-          .from("konfolio-images")
-          .upload(path, file, { upsert: true });
-        if (uploadErr) throw uploadErr;
-        const { data } = supabase.storage.from("konfolio-images").getPublicUrl(path);
-        setCoverImageUrl(data.publicUrl);
-        await saveFormMeta({ cover_image_url: data.publicUrl });
-      } catch (err) {
-        console.error("Image upload failed:", err);
-      } finally {
-        setUploadingImage(false);
-      }
-    };
+  /* ---------- Rendering fields ---------- */
+  const pageFields = fields.filter((f) => (f.page ?? 1) === activePage);
+  const pageBlockIds = toBlocks(pageFields).map((b) => b.items[0].id);
 
-    /* ---------- Rendering fields ---------- */
-    const pageFields = fields.filter((f) => (f.page ?? 1) === activePage);
-    const pageBlockIds = toBlocks(pageFields).map((b) => b.items[0].id);
+  const renderBlock = (block: Field[]) => {
+    const first = block[0];
+    const index = pageBlockIds.indexOf(first.id);
+    const isDivider = block.length === 1 && first.type === "divider";
 
-    const renderBlock = (block: Field[]) => {
-      const first = block[0];
-      const index = pageBlockIds.indexOf(first.id);
-      const isDivider = block.length === 1 && first.type === "divider";
-
-      return (
-        // Blocks (except dividers) get the rail; short blocks sit centred against it
-        <div
-          key={first.id}
-          className={`group/block relative flex flex-col justify-center ${isDivider ? "" : "min-h-[130px]"}`}
-        >
-          <div className="grid grid-cols-1 gap-x-[60px] gap-y-[20px] md:grid-cols-2">
-            {block.map((field, i) => (
-              <div key={field.id} className={isFullWidth(field) ? "md:col-span-2" : undefined}>
-                <EditableField
-                  field={field}
-                  canMoveLeft={i > 0}
-                  canMoveRight={i < block.length - 1}
-                  onChange={(updates) => updateField(field.id, updates)}
-                  onDelete={() => deleteFields([field.id])}
-                  onDuplicate={() => duplicateField(field.id)}
-                  onAdd={(choice) => insertFields(field.id, choice, { sameGroup: field.type !== "divider" })}
-                  onMoveLeft={() => moveField(field.id, -1)}
-                  onMoveRight={() => moveField(field.id, 1)}
-                  followUps={followUpCounts(field)}
-                  onFollowUp={
-                    CONDITIONAL_TYPES.has(normalizeType(field.type)) ? (option) => addFollowUp(field.id, option) : undefined
-                  }
-                  onUploadMedia={uploadMedia}
-                />
-              </div>
-            ))}
-          </div>
-
-          {!isDivider && (
-            <BlockRail
-              noun={block.length > 1 ? "group" : "question"}
-              canMoveUp={index > 0}
-              canMoveDown={index !== -1 && index < pageBlockIds.length - 1}
-              onMoveUp={() => moveBlock(first.id, -1)}
-              onMoveDown={() => moveBlock(first.id, 1)}
-              onDelete={() => deleteFields(block.map((f) => f.id))}
-              onAdd={(choice) =>
-                insertFields(block[block.length - 1].id, choice, { sameGroup: choice.kind === "type" })
-              }
-            />
-          )}
+    return (
+      // Blocks (except dividers) get the rail; short blocks sit centred against it
+      <div
+        key={first.id}
+        className={`group/block relative flex flex-col justify-center ${isDivider ? "" : "min-h-[130px]"}`}
+      >
+        <div className="grid grid-cols-1 gap-x-[60px] gap-y-[20px] md:grid-cols-2">
+          {block.map((field, i) => (
+            <div key={field.id} className={isFullWidth(field) ? "md:col-span-2" : undefined}>
+              <EditableField
+                field={field}
+                canMoveLeft={i > 0}
+                canMoveRight={i < block.length - 1}
+                onChange={(updates) => updateField(field.id, updates)}
+                onDelete={() => deleteFields([field.id])}
+                onDuplicate={() => duplicateField(field.id)}
+                onAdd={(choice) => insertFields(field.id, choice, { sameGroup: field.type !== "divider" })}
+                onMoveLeft={() => moveField(field.id, -1)}
+                onMoveRight={() => moveField(field.id, 1)}
+                followUps={followUpCounts(field)}
+                onFollowUp={
+                  CONDITIONAL_TYPES.has(normalizeType(field.type)) ? (option) => addFollowUp(field.id, option) : undefined
+                }
+                onUploadMedia={uploadMedia}
+              />
+            </div>
+          ))}
         </div>
-      );
-    };
+
+        {!isDivider && (
+          <BlockRail
+            noun={block.length > 1 ? "group" : "question"}
+            canMoveUp={index > 0}
+            canMoveDown={index !== -1 && index < pageBlockIds.length - 1}
+            onMoveUp={() => moveBlock(first.id, -1)}
+            onMoveDown={() => moveBlock(first.id, 1)}
+            onDelete={() => deleteFields(block.map((f) => f.id))}
+            onAdd={(choice) =>
+              insertFields(block[block.length - 1].id, choice, { sameGroup: choice.kind === "type" })
+            }
+          />
+        )}
+      </div>
+    );
+  };
 
   type RenderNode = { key: string; afterId: string; el: ReactNode };
 
@@ -894,330 +941,323 @@ export default function EditOrganizerFormPage() {
       },
     ];
   });
-    
-  const navigator = (
+
+    const renderNavigator = (menuSide: "top" | "bottom") => (
     <PageNavigator
       pageCount={pageCount}
       activePage={activePage}
+      menuSide={menuSide}
+      deleteBlocker={pageDeleteBlocker}
       onSelect={setActivePage}
-      onAdd={() => {
-        setMinPages(pageCount + 1);
-        setActivePage(pageCount + 1);
-      }}
+      onAdd={addPage}
+      onMovePage={movePage}
+      onDeletePage={deletePage}
     />
   );
 
   return (
     <CommonQuestionsProvider value={missingPresets}>
-    <main className={`min-h-screen bg-[#F7F7F7] ${setLimitOpen || publishOpen ? "h-screen overflow-hidden" : ""}`}>
-      <Navbar />
+      <main className={`min-h-screen bg-[#F7F7F7] ${setLimitOpen || publishOpen ? "h-screen overflow-hidden" : ""}`}>
+        <Navbar />
 
-      {/* Header */}
-      <div className="px-[25px] pt-[30px] sm:px-10 lg:px-[150px]">
-        <div className="mx-auto flex w-full max-w-[1212px] flex-wrap items-start justify-between gap-4">
-          <div className="flex flex-col gap-[6px]">
-            <div className="flex items-center gap-[12px] font-inter text-[20px] leading-[140%] text-[#262626]">
-              <Link href="/my-forms" aria-label="Back to My Forms" className="hover:opacity-70">
-                <ArrowLeft className="h-6 w-6" strokeWidth={1.5} />
-              </Link>
-              <span>{formData?.title ?? "Untitled Form"}</span>
-              <span aria-hidden="true">/</span>
-              <span>Edit Form</span>
+        {/* Header */}
+        <div className="px-[25px] pt-[30px] sm:px-10 lg:px-[150px]">
+          <div className="mx-auto flex w-full max-w-[1212px] flex-wrap items-start justify-between gap-4">
+            <div className="flex flex-col gap-[6px]">
+              <div className="flex items-center gap-[12px] font-inter text-[20px] leading-[140%] text-[#262626]">
+                <Link href="/my-forms" aria-label="Back to My Forms" className="hover:opacity-70">
+                  <ArrowLeft className="h-6 w-6" strokeWidth={1.5} />
+                </Link>
+                <span>{formData?.title ?? "Untitled Form"}</span>
+                <span aria-hidden="true">/</span>
+                <span>Edit Form</span>
+              </div>
+              <div className="flex items-center gap-[15px] pl-[36px] font-inter text-[13px] text-[#A5A5A5]">
+                <span className="flex items-center gap-[5px] text-[#262626]">
+                  <span
+                    className={`h-[7px] w-[7px] rounded-full ${formData?.status === "receiving" ? "bg-[#14B814]" : "bg-[#A5A5A5]"
+                      }`}
+                  />
+                  <span className="capitalize">{formData?.status ?? "draft"}</span>
+                </span>
+                <span>
+                  {appCount} application{appCount === 1 ? "" : "s"}
+                </span>
+                {saving && <span>Saving…</span>}
+              </div>
             </div>
-            <div className="flex items-center gap-[15px] pl-[36px] font-inter text-[13px] text-[#A5A5A5]">
-              <span className="flex items-center gap-[5px] text-[#262626]">
-                <span
-                  className={`h-[7px] w-[7px] rounded-full ${
-                    formData?.status === "receiving" ? "bg-[#14B814]" : "bg-[#A5A5A5]"
-                  }`}
-                />
-                <span className="capitalize">{formData?.status ?? "draft"}</span>
-              </span>
-              <span>
-                {appCount} application{appCount === 1 ? "" : "s"}
-              </span>
-              {saving && <span>Saving…</span>}
-            </div>
-          </div>
 
-          <div className="flex items-center gap-[10px]">
-          <div className="mr-[6px] flex items-center gap-[4px]">
-            <button
-              type="button"
-              onClick={undo}
-              disabled={!canUndo}
-              aria-label="Undo"
-              title="Undo (⌘Z)"
-              className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full text-[#262626] transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-[#D3D3D3] disabled:hover:bg-transparent"
-            >
-              <Undo2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
-            </button>
-            <button
-              type="button"
-              onClick={redo}
-              disabled={!canRedo}
-              aria-label="Redo"
-              title="Redo (⇧⌘Z)"
-              className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full text-[#262626] transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-[#D3D3D3] disabled:hover:bg-transparent"
-            >
-              <Redo2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
-            </button>
-          </div>
+            <div className="flex items-center gap-[10px]">
+              <div className="mr-[6px] flex items-center gap-[4px]">
+                <button
+                  type="button"
+                  onClick={undo}
+                  disabled={!canUndo}
+                  aria-label="Undo"
+                  title="Undo (⌘Z)"
+                  className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full text-[#262626] transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-[#D3D3D3] disabled:hover:bg-transparent"
+                >
+                  <Undo2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
+                </button>
+                <button
+                  type="button"
+                  onClick={redo}
+                  disabled={!canRedo}
+                  aria-label="Redo"
+                  title="Redo (⇧⌘Z)"
+                  className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full text-[#262626] transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-[#D3D3D3] disabled:hover:bg-transparent"
+                >
+                  <Redo2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
+                </button>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setSetLimitOpen(true)}
-              className="h-[34px] w-[150px] cursor-pointer rounded-full border border-[#262626] font-inter text-[15px] text-[#262626] transition-colors hover:bg-black/5"
-            >
-              Set Limit
-            </button>
-            <button
-              type="button"
-              onClick={handlePublish}
-              disabled={publishing}
-              className="h-[34px] w-[150px] cursor-pointer rounded-full bg-[#262626] font-inter text-[15px] text-white transition-colors hover:bg-black disabled:opacity-50"
-            >
-              {publishing ? "Publishing…" : "Publish"}
-            </button>
-            <button
-              type="button"
-              onClick={handlePreview}
-              disabled={!formData || openingPreview || publishing || uploadingImage}
-              aria-label={openingPreview ? "Opening form preview" : "Preview form in a new tab"}
-              title="Preview form"
-              className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full border border-[#262626] hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8A1.5 1.5 0 0 0 13 12.5V10M10 2h4m0 0v4m0-4L6.5 9.5"
-                  stroke="#262626"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {navigator}
-
-      {/* Content */}
-      <div className="px-5 pb-[40px]">
-        <div className="mx-auto flex w-full max-w-[960px] flex-col gap-[30px]">
-          {/* Cover */}
-          <div className="relative h-[200px] w-full overflow-hidden rounded-[15px] bg-white">
-            {coverImageUrl ? (
-              <Image src={coverImageUrl} alt="Cover" className="h-full w-full object-cover" width={960} height={200} />
-            ) : null}
-            <label className="absolute bottom-[12px] right-[12px] cursor-pointer text-[#A5A5A5] hover:text-[#262626]">
-              {uploadingImage ? (
-                <span className="text-[12px]">Uploading…</span>
-              ) : (
-                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-label="Upload cover image">
-                  <rect x="1.5" y="3.5" width="15" height="11" rx="2" stroke="currentColor" strokeWidth="1.3" />
-                  <circle cx="6" cy="7.5" r="1.5" stroke="currentColor" strokeWidth="1.3" />
+              <button
+                type="button"
+                onClick={() => setSetLimitOpen(true)}
+                className="h-[34px] w-[150px] cursor-pointer rounded-full border border-[#262626] font-inter text-[15px] text-[#262626] transition-colors hover:bg-black/5"
+              >
+                Set Limit
+              </button>
+              <button
+                type="button"
+                onClick={handlePublish}
+                disabled={publishing}
+                className="h-[34px] w-[150px] cursor-pointer rounded-full bg-[#262626] font-inter text-[15px] text-white transition-colors hover:bg-black disabled:opacity-50"
+              >
+                {publishing ? "Publishing…" : "Publish"}
+              </button>
+              <button
+                type="button"
+                onClick={handlePreview}
+                disabled={!formData || openingPreview || publishing || uploadingImage}
+                aria-label={openingPreview ? "Opening form preview" : "Preview form in a new tab"}
+                title="Preview form"
+                className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full border border-[#262626] hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <path
-                    d="M1.5 12l4-3 3 2.5 2.5-2 5 4"
-                    stroke="currentColor"
+                    d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8A1.5 1.5 0 0 0 13 12.5V10M10 2h4m0 0v4m0-4L6.5 9.5"
+                    stroke="#262626"
                     strokeWidth="1.3"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
                 </svg>
-              )}
-              <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
-            </label>
-            {coverImageUrl && (
-              <button
-                type="button"
-                aria-label="Remove cover image"
-                onClick={() => {
-                  setCoverImageUrl(null);
-                  saveFormMeta({ cover_image_url: null });
-                }}
-                className="absolute right-[12px] top-[12px] cursor-pointer text-[#A5A5A5] hover:text-[#FF4603]"
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                </svg>
               </button>
-            )}
+            </div>
           </div>
+        </div>
 
-          {/* Form details (page 1 only) */}
-          {activePage === 1 && (
-            <div className="mb-[40px] flex flex-col gap-[25px]">
-              {/* Name, date, location */}
-              <div className="flex flex-col gap-[10px]">
-                <h1 className="m-0 font-inter text-[28px] font-medium text-[#262626]">
-                  {formData?.title ?? "Untitled Form"}
-                </h1>
+        {renderNavigator("bottom")}
 
-                <div ref={dateRowRef} className="relative flex items-center gap-[8px] text-[14px] text-[#262626]">
-                  <button
-                    type="button"
-                    aria-label="Pick event dates"
-                    aria-expanded={calendarOpen}
-                    onClick={() => setCalendarOpen((v) => !v)}
-                    className="flex shrink-0 cursor-pointer items-center text-[#A5A5A5] transition-colors hover:text-[#262626]"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
-                      <path d="M5 2v2M11 2v2M2 7h12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-                    </svg>
-                  </button>
-
-                  <input
-                    type="text"
-                    aria-label="Event date"
-                    value={eventDateText}
-                    onChange={(e) => setEventDateText(e.target.value)}
-                    onBlur={commitDateText}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
-                    }}
-                    placeholder="Event Date"
-                    className="w-full max-w-[420px] rounded-[8px] border border-transparent bg-transparent px-[6px] py-[2px] text-[14px] text-[#262626] outline-none transition-colors placeholder:text-[#A5A5A5] hover:border-[#E9E9E9] focus:border-[#C0BDB4] focus:bg-white"
-                  />
-
-                  {calendarOpen && (
-                    <div className="absolute left-0 top-full z-40 mt-[8px]">
-                      <EventCalendar start={eventDateStart} end={eventDateEnd} onChange={pickDates} />
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-[8px] text-[14px] text-[#262626]">
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        {/* Content */}
+        <div className="px-5 pb-[40px]">
+          <div className="mx-auto flex w-full max-w-[960px] flex-col gap-[30px]">
+            {/* Cover */}
+            <div className="relative h-[200px] w-full overflow-hidden rounded-[15px] bg-white">
+              {coverImageUrl ? (
+                <Image src={coverImageUrl} alt="Cover" className="h-full w-full object-cover" width={960} height={200} />
+              ) : null}
+              <label className="absolute bottom-[12px] right-[12px] cursor-pointer text-[#A5A5A5] hover:text-[#262626]">
+                {uploadingImage ? (
+                  <span className="text-[12px]">Uploading…</span>
+                ) : (
+                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-label="Upload cover image">
+                    <rect x="1.5" y="3.5" width="15" height="11" rx="2" stroke="currentColor" strokeWidth="1.3" />
+                    <circle cx="6" cy="7.5" r="1.5" stroke="currentColor" strokeWidth="1.3" />
                     <path
-                      d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
-                      stroke="#A5A5A5"
-                      strokeWidth="1.2"
+                      d="M1.5 12l4-3 3 2.5 2.5-2 5 4"
+                      stroke="currentColor"
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                     />
-                    <circle cx="8" cy="6.5" r="1.5" stroke="#A5A5A5" strokeWidth="1.2" />
                   </svg>
-                  {editingEventAddress ? (
-                    <input
-                      type="text"
-                      autoFocus
-                      value={eventAddress}
-                      onChange={(e) => setEventAddress(e.target.value)}
-                      onBlur={() => {
-                        setEditingEventAddress(false);
-                        saveFormMeta({ event_address: eventAddress });
-                        setFormData((prev: any) => (prev ? { ...prev, event_address: eventAddress } : prev));
-                      }}
-                      placeholder="Event Address"
-                      className="rounded-[8px] border border-[#E9E9E9] bg-white px-[8px] py-[2px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
-                    />
-                  ) : (
-                    <button type="button" onClick={() => setEditingEventAddress(true)} className="text-left hover:text-[#A5A5A5]">
-                      {formData?.event_address || "Event Address"}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Picker first; newest tags appear right after it */}
-              <div className="flex flex-wrap items-center gap-[10px]">
-                <TagPicker
-                  selected={tags}
-                  onChange={(next) => {
-                    setTags(next);
-                    saveFormMeta({ tags: next });
-                  }}
-                />
-
-                {tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex h-[30px] items-center gap-[8px] rounded-full bg-white px-[15px] font-inter text-[15px] text-[#262626]"
-                  >
-                    {tag}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${tag}`}
-                      onClick={() => {
-                        const next = tags.filter((t) => t !== tag);
-                        setTags(next);
-                        saveFormMeta({ tags: next });
-                      }}
-                      className="cursor-pointer text-[17px] leading-none text-[#A5A5A5] hover:text-[#262626]"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-
-              {editingDescription ? (
-                <textarea
-                  ref={autoGrow}
-                  autoFocus
-                  value={description}
-                  onChange={(e) => {
-                    setDescription(e.target.value);
-                    autoGrow(e.currentTarget);
-                  }}
-                  onBlur={() => {
-                    setEditingDescription(false);
-                    saveFormMeta({ description });
-                  }}
-                  rows={3}
-                  placeholder="Tell applicants about your event."
-                  className="resize-none overflow-hidden rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] py-[10px] font-inter text-[15px] leading-[140%] text-[#262626] outline-none focus:border-[#C0BDB4]"
-                />
-              ) : (
+                )}
+                <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+              </label>
+              {coverImageUrl && (
                 <button
                   type="button"
-                  onClick={() => setEditingDescription(true)}
-                  className={`whitespace-pre-line text-left font-inter text-[15px] leading-[140%] ${
-                    description ? "text-[#262626]" : "text-[#A5A5A5]"
-                  } hover:opacity-70`}
+                  aria-label="Remove cover image"
+                  onClick={() => {
+                    setCoverImageUrl(null);
+                    saveFormMeta({ cover_image_url: null });
+                  }}
+                  className="absolute right-[12px] top-[12px] cursor-pointer text-[#A5A5A5] hover:text-[#FF4603]"
                 >
-                  {description || "Tell applicants about your event."}
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
                 </button>
               )}
             </div>
-          )}
 
-          {/* Fields */}
-          <div className="flex flex-col">
-            {withGaps(topNodes, "h-[50px] md:h-[150px]", false)}
+            {/* Form details (page 1 only) */}
+            {activePage === 1 && (
+              <div className="mb-[40px] flex flex-col gap-[25px]">
+                {/* Name, date, location */}
+                <div className="flex flex-col gap-[10px]">
+                  <h1 className="m-0 font-inter text-[28px] font-medium text-[#262626]">
+                    {formData?.title ?? "Untitled Form"}
+                  </h1>
 
-            <div
-              className={`flex items-center gap-[8px] font-inter text-[15px] text-[#A5A5A5] ${
-                topNodes.length ? "mt-[50px] md:mt-[150px]" : ""
-              }`}
-            >
-              <AddFieldMenu onSelect={(choice) => insertFields(null, choice)} label="Add question" align="left" />
-              {pageFields.length === 0 ? "Add your first question" : "Add question"}
+                  <div ref={dateRowRef} className="relative flex items-center gap-[8px] text-[14px] text-[#262626]">
+                    <button
+                      type="button"
+                      aria-label="Pick event dates"
+                      aria-expanded={calendarOpen}
+                      onClick={() => setCalendarOpen((v) => !v)}
+                      className="flex shrink-0 cursor-pointer items-center text-[#A5A5A5] transition-colors hover:text-[#262626]"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                        <path d="M5 2v2M11 2v2M2 7h12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+                      </svg>
+                    </button>
+
+                    <input
+                      type="text"
+                      aria-label="Event date"
+                      value={eventDateText}
+                      onChange={(e) => setEventDateText(e.target.value)}
+                      onBlur={commitDateText}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                      }}
+                      placeholder="Event Date"
+                      className="w-full max-w-[420px] rounded-[8px] border border-transparent bg-transparent px-[6px] py-[2px] text-[14px] text-[#262626] outline-none transition-colors placeholder:text-[#A5A5A5] hover:border-[#E9E9E9] focus:border-[#C0BDB4] focus:bg-white"
+                    />
+
+                    {calendarOpen && (
+                      <div className="absolute left-0 top-full z-40 mt-[8px]">
+                        <EventCalendar start={eventDateStart} end={eventDateEnd} onChange={pickDates} />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-[8px] text-[14px] text-[#262626]">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path
+                        d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
+                        stroke="#A5A5A5"
+                        strokeWidth="1.2"
+                      />
+                      <circle cx="8" cy="6.5" r="1.5" stroke="#A5A5A5" strokeWidth="1.2" />
+                    </svg>
+                    {editingEventAddress ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        value={eventAddress}
+                        onChange={(e) => setEventAddress(e.target.value)}
+                        onBlur={() => {
+                          setEditingEventAddress(false);
+                          saveFormMeta({ event_address: eventAddress });
+                          setFormData((prev: any) => (prev ? { ...prev, event_address: eventAddress } : prev));
+                        }}
+                        placeholder="Event Address"
+                        className="rounded-[8px] border border-[#E9E9E9] bg-white px-[8px] py-[2px] text-[14px] text-[#262626] outline-none focus:border-[#C0BDB4]"
+                      />
+                    ) : (
+                      <button type="button" onClick={() => setEditingEventAddress(true)} className="text-left hover:text-[#A5A5A5]">
+                        {formData?.event_address || "Event Address"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Picker first; newest tags appear right after it */}
+                <div className="flex flex-wrap items-center gap-[10px]">
+                  <TagPicker
+                    selected={tags}
+                    onChange={(next) => {
+                      setTags(next);
+                      saveFormMeta({ tags: next });
+                    }}
+                  />
+
+                  {tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex h-[30px] items-center gap-[8px] rounded-full bg-white px-[15px] font-inter text-[15px] text-[#262626]"
+                    >
+                      {tag}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${tag}`}
+                        onClick={() => {
+                          const next = tags.filter((t) => t !== tag);
+                          setTags(next);
+                          saveFormMeta({ tags: next });
+                        }}
+                        className="cursor-pointer text-[17px] leading-none text-[#A5A5A5] hover:text-[#262626]"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+
+                {editingDescription ? (
+                  <textarea
+                    ref={autoGrow}
+                    autoFocus
+                    value={description}
+                    onChange={(e) => {
+                      setDescription(e.target.value);
+                      autoGrow(e.currentTarget);
+                    }}
+                    onBlur={() => {
+                      setEditingDescription(false);
+                      saveFormMeta({ description });
+                    }}
+                    rows={3}
+                    placeholder="Tell applicants about your event."
+                    className="resize-none overflow-hidden rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] py-[10px] font-inter text-[15px] leading-[140%] text-[#262626] outline-none focus:border-[#C0BDB4]"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setEditingDescription(true)}
+                    className={`whitespace-pre-line text-left font-inter text-[15px] leading-[140%] ${description ? "text-[#262626]" : "text-[#A5A5A5]"
+                      } hover:opacity-70`}
+                  >
+                    {description || "Tell applicants about your event."}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Fields */}
+            <div className="flex flex-col">
+              {withGaps(topNodes, "h-[50px] md:h-[150px]", false)}
+
+              {/* Hover below the last question to add one at the end */}
+              <InsertGap className="h-[50px] md:h-[150px]" onAdd={(choice) => insertFields(null, choice)} />
             </div>
+
+            {renderNavigator("top")}
           </div>
-
-          {navigator}
         </div>
-      </div>
 
-      {setLimitOpen && (
-        <SetLimitModal
-          formTitle={formData?.title ?? "Untitled Form"}
-          formId={formId}
-          applicationsCount={appCount}
-          onClose={() => setSetLimitOpen(false)}
-        />
-      )}
-      {publishOpen && publicUrl && (
-        <PublishFormModal
-          formTitle={formData?.title ?? "Untitled Form"}
-          publicUrl={publicUrl}
-          formId={formId}
-          onClose={() => setPublishOpen(false)}
-        />
-      )}
-    </main>
+        {setLimitOpen && (
+          <SetLimitModal
+            formTitle={formData?.title ?? "Untitled Form"}
+            formId={formId}
+            applicationsCount={appCount}
+            onClose={() => setSetLimitOpen(false)}
+          />
+        )}
+        {publishOpen && publicUrl && (
+          <PublishFormModal
+            formTitle={formData?.title ?? "Untitled Form"}
+            publicUrl={publicUrl}
+            formId={formId}
+            onClose={() => setPublishOpen(false)}
+          />
+        )}
+      </main>
     </CommonQuestionsProvider>
   );
 }

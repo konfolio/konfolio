@@ -30,7 +30,7 @@ type Props = {
   onShareAccess?: (form: FormRow) => void;
 };
 
-function Metric({ label, children }: { label: string; children: ReactNode }) {
+export function Metric({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
     <span tabIndex={0} aria-describedby={id} className="group/metric relative inline-flex items-center gap-[6px] outline-none focus-visible:ring-2 focus-visible:ring-[#A5A5A5] rounded-sm">
@@ -51,7 +51,7 @@ type MenuItemProps = {
   disabled?: boolean;
 };
 
-function MenuItem({ icon: Icon, label, onClick, danger, autoFocus, disabled }: MenuItemProps) {
+export function MenuItem({ icon: Icon, label, onClick, danger, autoFocus, disabled }: MenuItemProps) {
   return (
     <button
       type="button"

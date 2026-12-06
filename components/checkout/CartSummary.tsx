@@ -8,6 +8,19 @@ export type CartLine = {
   name: string;
   price: number;
   detail?: string;
+  /** Thumbnail; falls back to the default cart image */
+  image?: string | null;
+};
+
+export type CartFee = {
+  id: string;
+  label: string;
+  /** Full fee amount in dollars */
+  amount: number;
+  /** Someone else pays it: shows $0.00 with the amount struck through */
+  covered: boolean;
+  /** Line under a covered fee */
+  coveredNote?: string;
 };
 
 type CartSummaryProps = {
@@ -17,9 +30,15 @@ type CartSummaryProps = {
   /** Heading above the items, e.g. "Your Cart" */
   title?: string;
   buttonLabel?: string;
+  /** Fees to show instead of Konfolio's checkout fees (e.g. invoice fees) */
+  fees?: CartFee[];
+  /** Total to show instead of the calculated checkout total (dollars) */
+  total?: number;
   /** Extra content under the total (e.g. a note field) */
   children?: ReactNode;
 };
+
+const DEFAULT_THUMB = "/images/cart-thumb.png";
 
 export function CartSummary({
   lines,
@@ -27,9 +46,22 @@ export function CartSummary({
   onContinue,
   title = "Your Cart",
   buttonLabel = "Continue to Payment",
+  fees,
+  total,
   children,
 }: CartSummaryProps) {
-  const { fees, total } = calculateCheckout(lines);
+  // Konfolio checkout pricing unless the caller brings its own
+  const checkout = calculateCheckout(lines);
+  const shownFees: CartFee[] =
+    fees ??
+    checkout.fees.map((f) => ({
+      id: f.id,
+      label: f.label,
+      amount: f.amount,
+      covered: f.coveredByKonfolio,
+      coveredNote: "Konfolio will cover this fee for you.",
+    }));
+  const shownTotal = total ?? checkout.total;
 
   return (
     <aside className="flex w-full flex-col justify-between gap-5 rounded-[15px] bg-white p-5 shadow-card lg:sticky lg:top-[50px] lg:h-[min(800px,calc(100vh-100px))] lg:w-[430px] lg:shrink-0">
@@ -44,14 +76,14 @@ export function CartSummary({
             {lines.map((line) => (
               <li key={line.key} className="flex items-center gap-[15px]">
                 <img
-                  src="/images/cart-thumb.png"
+                  src={line.image || DEFAULT_THUMB}
                   alt=""
                   width={50}
                   height={50}
                   className="size-[50px] shrink-0 rounded-[10px] object-cover"
                 />
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <p className="text-body-plus text-black">{line.name}</p>
+                  <p className="truncate text-body-plus text-black">{line.name}</p>
                   {line.detail && <p className="text-body-plus text-[#999999]">{line.detail}</p>}
                 </div>
                 <Price amount={line.price} size="body-plus" />
@@ -59,33 +91,36 @@ export function CartSummary({
             ))}
           </ul>
 
-          <ul className="flex flex-col gap-[15px]">
-            {fees.map((fee) => (
-              <li key={fee.id} className="flex flex-col">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-[5px]">
-                    <FeeInfoPopover />
-                    <p className="text-body-plus text-black">{fee.label}</p>
+          {shownFees.length > 0 && (
+            <ul className="flex flex-col gap-[15px]">
+              {shownFees.map((fee) => (
+                <li key={fee.id} className="flex flex-col">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-[5px]">
+                      <FeeInfoPopover />
+                      <p className="text-body-plus text-black">{fee.label}</p>
+                    </div>
+                    <div className="flex items-center gap-[10px]">
+                      <Price amount={fee.covered ? 0 : fee.amount} size="body-plus" />
+                      {fee.covered && (
+                        <p className="text-body-plus text-[#D3D3D3] line-through">
+                          <span className="sr-only">was $</span>
+                          {fee.amount.toFixed(2)}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-[10px]">
-                    <Price amount={fee.coveredByKonfolio ? 0 : fee.amount} size="body-plus" />
-                    {fee.coveredByKonfolio && (
-                      <p className="text-body-plus text-[#D3D3D3] line-through">
-                        {fee.amount.toFixed(2)}
-                      </p>
-                    )}
-                  </div>
-                </div>
-                {fee.coveredByKonfolio && (
-                  <p className="text-body text-[#D3D3D3]">Konfolio will cover this fee for you.</p>
-                )}
-              </li>
-            ))}
-          </ul>
+                  {fee.covered && fee.coveredNote && (
+                    <p className="text-body text-[#D3D3D3]">{fee.coveredNote}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
 
           <div className="flex items-center justify-between">
             <p className="text-body-plus text-black">Total</p>
-            <Price amount={total} size="body-plus" />
+            <Price amount={shownTotal} size="body-plus" />
           </div>
 
           {children}
