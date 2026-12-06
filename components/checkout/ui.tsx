@@ -122,6 +122,10 @@ type ProductCardProps = {
   selected: boolean;
   action: ReactNode;
   icon?: string;
+  /** Photo shown instead of the placeholder icon */
+  image?: string | null;
+  /** false hides the image box entirely */
+  showImage?: boolean;
   children?: ReactNode;
 };
 
@@ -129,18 +133,25 @@ export function ProductCard({
   title,
   description,
   price,
-  selected,
   action,
   icon = "/icons/image.svg",
+  image,
+  showImage = true,
   children,
 }: ProductCardProps) {
   return (
     <article
       className={`flex min-h-[120px] gap-[15px] rounded-[15px] bg-white p-5 drop-shadow-[2px_4px_12.5px_rgba(165,165,165,0.1)]`}
     >
-      <div className="flex size-[102px] shrink-0 items-center justify-center rounded-[10px] bg-[#d3d3d3] max-sm:hidden">
-        <img src={icon} alt="" width={40} height={40} />
-      </div>
+      {showImage && (
+        <div className="flex size-[102px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-[#d3d3d3] max-sm:hidden">
+          {image ? (
+            <img src={image} alt="" className="size-full object-cover" />
+          ) : (
+            <img src={icon} alt="" width={40} height={40} />
+          )}
+        </div>
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col gap-5 pt-[5px]">
         <div className="flex flex-col gap-[5px]">

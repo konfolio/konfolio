@@ -34,6 +34,8 @@ import {
 import EventCalendar from "@/components/forms/EventCalendar";
 import { formatEventDateRange } from "@/lib/eventDates";
 
+import { PageTabs, removePage, swapPages } from "@/components/forms/FormBuilderParts";
+
 const reindex = (list: Field[]) => list.map((f, i) => (f.sortOrder === i ? f : { ...f, sortOrder: i }));
 
 /** Blocks across the whole form; a block never spans pages */
@@ -99,13 +101,22 @@ const childrenOf = (list: Field[], parent: Field, values?: Set<string>) =>
 function PageNavigator({
   pageCount,
   activePage,
+  menuSide,
+  deleteBlocker,
   onSelect,
   onAdd,
+  onMovePage,
+  onDeletePage,
 }: {
   pageCount: number;
   activePage: number;
+  /** Which side of the page numbers the hover menu opens on */
+  menuSide: "top" | "bottom";
+  deleteBlocker: (page: number) => string | null;
   onSelect: (page: number) => void;
   onAdd: () => void;
+  onMovePage: (page: number, dir: -1 | 1) => void;
+  onDeletePage: (page: number) => void;
 }) {
   return (
     <nav
@@ -122,19 +133,15 @@ function PageNavigator({
         <ChevronLeft className="h-5 w-5" strokeWidth={1.5} />
       </button>
       <span>Pages</span>
-      {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => (
-        <button
-          key={p}
-          type="button"
-          aria-current={p === activePage ? "page" : undefined}
-          onClick={() => onSelect(p)}
-          className={`min-w-[28px] cursor-pointer border-b pb-[2px] ${
-            p === activePage ? "border-[#262626]" : "border-transparent hover:border-[#D3D3D3]"
-          }`}
-        >
-          {p}
-        </button>
-      ))}
+      <PageTabs
+        pageCount={pageCount}
+        activePage={activePage}
+        menuSide={menuSide}
+        deleteBlocker={deleteBlocker}
+        onSelect={onSelect}
+        onMove={onMovePage}
+        onDelete={onDeletePage}
+      />
       <button
         type="button"
         aria-label="Add page"
@@ -303,7 +310,6 @@ export default function EditOrganizerFormPage() {
   };
 
   const [openingPreview, setOpeningPreview] = useState(false);
-  const [minPages, setMinPages] = useState(1);
   const [activePage, setActivePage] = useState(1);
   const [appCount, setAppCount] = useState(0);
   const [setLimitOpen, setSetLimitOpen] = useState(false);
@@ -330,7 +336,11 @@ export default function EditOrganizerFormPage() {
   const [uploadingImage, setUploadingImage] = useState(false);
 
   // Empty pages only live in this session; pages with fields come from the data
-  const pageCount = Math.max(minPages, ...fields.map((f) => f.page ?? 1));
+  const pageCount = Math.max(1, ...fields.map((f) => f.page ?? 1));
+
+  useEffect(() => {
+    if (activePage > pageCount) setActivePage(pageCount);
+  }, [activePage, pageCount]);
 
   /** Premade questions that were deleted from the form */
   const missingPresets = useMemo(() => missingCommonQuestions(fields), [fields]);
@@ -743,6 +753,42 @@ export default function EditOrganizerFormPage() {
     });
   };
 
+  /** Adds a page that starts with one free-response question */
+  const addPage = () => {
+    const page = pageCount + 1;
+    commitFields((prev) => [...prev, makeField("short_text", page)]);
+    setActivePage(page);
+  };
+
+  /** Why a page can't be deleted, or null */
+  const pageDeleteBlocker = (page: number) => {
+    if (pageCount <= 1) return "A form needs at least one page";
+    if (fields.some((f) => (f.page ?? 1) === page && PROTECTED_FIELD_KEYS.includes(f.field_key))) {
+      return "This page has required questions";
+    }
+    return null;
+  };
+
+  /** Swaps a page with its neighbour */
+  const movePage = (page: number, dir: -1 | 1) => {
+    const target = page + dir;
+    if (target < 1 || target > pageCount) return;
+    commitFields((prev) => swapPages(prev, page, target));
+    // Keep showing the same content
+    setActivePage((p) => (p === page ? target : p === target ? page : p));
+  };
+
+  /** Deletes a page and its questions (plus follow-ups that depend on them); later pages shift down */
+  const deletePage = (page: number) => {
+    if (pageDeleteBlocker(page)) return;
+    const list = fieldsRef.current;
+    const ids = list.filter((f) => (f.page ?? 1) === page).map((f) => f.id);
+    const total = withDependents(list, ids).length;
+    if (!window.confirm(`Delete page ${page} and its ${total} question${total === 1 ? "" : "s"}?`)) return;
+    commitFields((prev) => removePage(prev, page, new Set(withDependents(prev, ids))));
+    setActivePage((p) => (p >= page ? Math.max(1, p - 1) : p));
+  };
+
     /* ---------- Form actions ---------- */
     const handlePreview = async () => {
       if (!formData || uploadingImage || previewInFlight.current) return;
@@ -914,15 +960,16 @@ export default function EditOrganizerFormPage() {
     ];
   });
     
-  const navigator = (
+    const renderNavigator = (menuSide: "top" | "bottom") => (
     <PageNavigator
       pageCount={pageCount}
       activePage={activePage}
+      menuSide={menuSide}
+      deleteBlocker={pageDeleteBlocker}
       onSelect={setActivePage}
-      onAdd={() => {
-        setMinPages(pageCount + 1);
-        setActivePage(pageCount + 1);
-      }}
+      onAdd={addPage}
+      onMovePage={movePage}
+      onDeletePage={deletePage}
     />
   );
 
@@ -1033,7 +1080,7 @@ export default function EditOrganizerFormPage() {
           </div>
         </div>
 
-      {navigator}
+      {renderNavigator("bottom")}
 
       {/* Content */}
       <div className="px-5 pb-[40px]">
@@ -1229,7 +1276,7 @@ export default function EditOrganizerFormPage() {
             </div>
           </div>
 
-          {navigator}
+          {renderNavigator("top")}
         </div>
       </div>
 
