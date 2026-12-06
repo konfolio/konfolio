@@ -2,7 +2,7 @@
 "use client"
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import ImageIcon from "@/components/icons/ImageIcon"
+import RecommendedIcon from "@/components/my-portfolios/RecommendedIcon"
 import SlidersIcon from "@/components/icons/SlidersIcon"
 import PencilIcon from "@/components/icons/PencilIcon"
 import { X } from "lucide-react"
@@ -33,14 +33,14 @@ type Props = {
 }
 
 const RECOMMENDED = [
-  "Your Product",
+  "Most Recent Work",
+  "Most Recent Work",
+  "Most Recent Work",
   "Most Recent Work",
   "Your Product",
-  "Most Recent Work",
+  "Your Product",
+  "Your Product",
   "You & Table Display",
-  "Most Recent Work",
-  "Your Product",
-  "Most Recent Work",
 ] as const
 
 const DEFAULT_EDITS: ImageEdits = {
@@ -520,8 +520,8 @@ export default function EditPortraitImageGrid({
 
                   {!hasImage && (
                     <div className="pointer-events-none absolute inset-0 z-[1] flex flex-col items-center justify-center gap-[5px]">
-                      <div className="flex h-[52px] w-[52px] items-center justify-center text-[#A5A5A5] [&_path]:fill-[#A5A5A5] [&_path]:stroke-[#A5A5A5]">
-                        <ImageIcon />
+                      <div className="flex h-[52px] w-[52px] items-center justify-center text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]">
+                        <RecommendedIcon label={RECOMMENDED[idx] ?? "Image"} />
                       </div>
 
                       <div className="flex flex-col items-center gap-[7px]">
