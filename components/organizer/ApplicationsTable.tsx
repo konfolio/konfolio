@@ -21,6 +21,9 @@ import {
   StickyNote,
   Trash2,
 } from "lucide-react";
+import ArrowDown from "@/components/icons/ArrowDown";
+import ThreeDotsIcon from "@/components/icons/ThreeDotsIcon";
+import PlusIcon from "@/components/icons/PlusIcon";
 
 export type Field = {
   id: string;
@@ -97,15 +100,13 @@ function uid() {
   return `col_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }
 
-function formatTimeSubmitted(iso: string) {
+/** "Sep 7 2025 - 12:31PM" */
+export function formatTimeSubmitted(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  if (Number.isNaN(d.getTime())) return "—";
+  const date = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }).replace(",", "");
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "");
+  return `${date} - ${time}`;
 }
 
 /** choose an answer key by looking at form field labels/keys */
@@ -540,7 +541,7 @@ export default function ApplicationsTable({
     }));
   }
 
-  const totalColumnCount = 11 + columns.length + 2;
+  const totalColumnCount = 11 + columns.length + 1;
 
   const visibleApps = useMemo(
     () => (showHiddenRows ? apps : apps.filter((a) => !hiddenRowIds[a.id])),
@@ -602,10 +603,10 @@ export default function ApplicationsTable({
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_0_rgba(0,0,0,0.02)]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[15px] bg-white shadow-[2px_4px_25px_rgba(165,165,165,0.2)]">
           <div className="min-h-0 flex-1 overflow-auto">
             {/* wider so horizontal scroll works like your screenshot */}
-            <table className="w-full min-w-[1500px] table-fixed text-[14px]">
+            <table className="w-full min-w-[1500px] table-fixed text-[15px]">
               <colgroup>
                 <col style={{ width: "56px" }} />
                 <col style={{ width: "210px" }} />
@@ -631,12 +632,11 @@ export default function ApplicationsTable({
                   />
                 ))}
                 <col style={{ width: "44px" }} />
-                <col style={{ width: "44px" }} />
               </colgroup>
 
               <thead className="sticky top-0 z-20 whitespace-nowrap">
-                <tr className="bg-zinc-50 text-black/40 border-b border-zinc-200">
-                  <th className="sticky left-0 z-30 bg-zinc-50 px-4 py-2.5 font-medium text-left">
+                <tr className="bg-[#F7F7F7] text-[#262626]">
+                  <th className="sticky left-0 z-30 bg-[#F7F7F7] px-4 h-[46px] font-normal text-[#A5A5A5] text-left">
                     <div className="flex items-center gap-[6px]">
                       <span>#</span>
                       {hiddenRowCount > 0 && (
@@ -660,16 +660,14 @@ export default function ApplicationsTable({
                       )}
                     </div>
                   </th>
-                  <th className="px-4 py-2.5 font-medium text-left">
-                    Time Submitted
-                  </th>
-                  <th className="px-4 py-2.5 font-medium text-left">Notes</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Status</th>
-                  <th className="px-4 py-2.5 font-medium text-left">First</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Last</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Preferred</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Business</th>
-                  <th className="px-4 py-2.5 font-medium text-left">
+                  <th className="h-[46px] px-4 text-left font-normal">Time Submitted</th>
+                  <th className="h-[46px] px-4 text-left font-normal">Notes</th>
+                  <th className="h-[46px] px-4 text-left font-normal">Status</th>
+                  <th className="h-[46px] px-4 text-left font-normal">First</th>
+                  <th className="h-[46px] px-4 text-left font-normal">Last</th>
+                  <th className="h-[46px] px-4 text-left font-normal">Preferred</th>
+                  <th className="h-[46px] px-4 text-left font-normal">Business</th>
+                  <th className="h-[46px] px-4 text-left font-normal">
                     <div className="flex items-center gap-[6px]">
                       <span>Email</span>
                       <button
@@ -683,8 +681,8 @@ export default function ApplicationsTable({
                       </button>
                     </div>
                   </th>
-                  <th className="px-4 py-2.5 font-medium text-left">Location</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Konfolio</th>
+                  <th className="h-[46px] px-4 text-left font-normal">Location</th>
+                  <th className="h-[46px] px-4 text-left font-normal">Konfolio</th>
 
                   {columns.map((c, colIndex) => {
                     if (c.hidden) {
@@ -705,7 +703,7 @@ export default function ApplicationsTable({
                     return (
                       <th
                         key={c.id}
-                        className={`relative py-2.5 font-medium text-left ${
+                        className={`relative h-[46px] text-left font-normal ${
                           c.kind === "divider" ? "group px-0" : "px-4"
                         }`}
                       >
@@ -755,14 +753,10 @@ export default function ApplicationsTable({
                             <button
                               type="button"
                               aria-label={`${c.label} column options`}
-                              onClick={() =>
-                                setColumnMenuOpenId((prev) =>
-                                  prev === c.id ? null : c.id,
-                                )
-                              }
-                              className="shrink-0 text-black/40 hover:text-zinc-700"
+                              onClick={() => setColumnMenuOpenId((prev) => (prev === c.id ? null : c.id))}
+                              className="flex shrink-0 items-center hover:opacity-70"
                             >
-                              ⋮
+                              <ThreeDotsIcon className="h-[18px] w-[18px]" />
                             </button>
                           </div>
                         )}
@@ -884,13 +878,13 @@ export default function ApplicationsTable({
                     );
                   })}
 
-                  <th className="sticky right-[44px] z-30 bg-zinc-50 px-2 py-2.5 text-center">
+                  <th className="sticky right-0 z-30 bg-[#F7F7F7] px-2 py-2.5 text-center">
                     <button
-                      className="h-8 w-8 rounded-full hover:bg-zinc-100 text-black/40"
+                      className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-[#262626] hover:bg-black/5"
                       aria-label="Add column"
                       onClick={() => setColumnPickerOpen((v) => !v)}
                     >
-                      +
+                      <PlusIcon />
                     </button>
 
                     {columnPickerOpen && (
@@ -926,23 +920,23 @@ export default function ApplicationsTable({
                         <button
                           type="button"
                           onClick={() => addCustomColumn("notes")}
-                          className="block w-full rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                          className="flex w-full items-center gap-[8px] rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
                         >
-                          + Notes
+                          <PlusIcon className="h-[18px] w-[18px]" /> Notes
                         </button>
                         <button
                           type="button"
                           onClick={() => addCustomColumn("dropdown")}
-                          className="block w-full rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                          className="flex w-full items-center gap-[8px] rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
                         >
-                          + Dropdown
+                          <PlusIcon className="h-[18px] w-[18px]" /> Dropdown
                         </button>
                         <button
                           type="button"
                           onClick={() => addCustomColumn("divider")}
-                          className="block w-full rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                          className="flex w-full items-center gap-[8px] rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
                         >
-                          + Divider
+                          <PlusIcon className="h-[18px] w-[18px]" /> Divider
                         </button>
 
                         {hiddenColumns.length > 0 && (
@@ -975,11 +969,10 @@ export default function ApplicationsTable({
                       </div>
                     )}
                   </th>
-                  <th className="sticky right-0 z-30 bg-zinc-50 px-2 py-2.5" />
                 </tr>
               </thead>
 
-              <tbody className="text-zinc-700">
+              <tbody className="text-[#262626]">
                 {loading && (
                   <tr>
                     <td
@@ -1059,16 +1052,12 @@ const preferred = formatAnswer(preferredValue);
                     <tr
                       key={a.id}
                       onClick={() => onSelectApplicant(a)}
-                      style={
-                        highlight
-                          ? { backgroundColor: highlight.tint }
-                          : undefined
-                      }
-                      className={`border-b border-zinc-100 hover:bg-zinc-50/60 ${
+                      style={highlight ? { backgroundColor: highlight.tint } : undefined}
+                      className={`h-[70px] cursor-pointer ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:bg-[#EFEFEF] ${
                         isHidden ? "opacity-50" : ""
                       }`}
                     >
-                      <td className="sticky left-0 z-10 bg-white px-4 py-2.5 text-black/40">
+                      <td className="sticky left-0 z-10 bg-inherit px-4 py-2.5 text-black/40">
                         <span className="flex items-center gap-[6px]">
                           {idx + 1}
                           {isHidden && (
@@ -1089,23 +1078,19 @@ const preferred = formatAnswer(preferredValue);
                         className="px-4 py-2.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex items-center rounded-full bg-zinc-100 px-3 py-1.5">
+                        <div className="relative w-[150px]">
                           <select
                             value={a.status}
                             disabled={updatingId === a.id}
-                            onChange={(e) =>
-                              onStatusChange(a.id, e.target.value as any)
-                            }
-                            className="appearance-none bg-transparent pr-6 text-sm text-zinc-800 outline-none"
+                            onChange={(e) => onStatusChange(a.id, e.target.value as AppRow["status"])}
                             aria-label={`Status for row ${idx + 1}`}
+                            className="h-[26px] w-full cursor-pointer appearance-none rounded-full bg-[#EDEDED] pl-[15px] pr-[34px] text-[15px] text-[#262626] outline-none disabled:opacity-60"
                           >
                             <option value="pending">Pending</option>
                             <option value="accepted">Accepted</option>
                             <option value="rejected">Rejected</option>
                           </select>
-                          <span className="ml-[-18px] pointer-events-none text-black/40">
-                            ▾
-                          </span>
+                          <ArrowDown className="pointer-events-none absolute right-[14px] top-1/2 -translate-y-1/2 text-[#262626]" />
                         </div>
                       </td>
 
@@ -1208,25 +1193,21 @@ const preferred = formatAnswer(preferredValue);
                         </td>
                       ))}
 
-                      <td className="sticky right-[44px] z-10 bg-white px-2 py-2.5 text-center text-black/40" />
-
                       <td
-                        className={`sticky right-0 bg-white px-2 py-2.5 text-right ${
+                        className={`sticky right-0 bg-inherit px-2 py-2.5 text-right ${
                           rowMenuOpenId === a.id ? "z-30" : "z-10"
                         }`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
-                          className="h-8 w-8 rounded-full hover:bg-zinc-100 text-black/40"
+                          className="mx-auto flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5"
                           aria-label="More actions"
                           onClick={() => {
                             setHighlightSubmenuOpen(false);
-                            setRowMenuOpenId((prev) =>
-                              prev === a.id ? null : a.id,
-                            );
+                            setRowMenuOpenId((prev) => (prev === a.id ? null : a.id));
                           }}
                         >
-                          ⋮
+                          <ThreeDotsIcon />
                         </button>
 
                         {rowMenuOpenId === a.id && (

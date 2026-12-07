@@ -22,7 +22,6 @@ export default function ApplicantsExpand({
 }) {
   return (
     <div className="flex w-[240px] flex-col gap-[8px]">
-      <p className="px-[4px] text-[12px] text-[#A5A5A5]">Applicants Expand</p>
 
       <div className="max-h-[280px] overflow-y-auto rounded-[16px] border border-[#E9E9E9] bg-white py-[6px] shadow-xl">
         {applicants.length === 0 && (
