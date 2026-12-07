@@ -24,7 +24,6 @@ import {
     Eye,
     EyeOff,
     Image as ImageIcon,
-    Info,
     MapPin,
     Pencil,
     Plus,
@@ -35,7 +34,12 @@ import {
     X,
 } from "lucide-react";
 
+import { FeeInfoPopover } from "@/components/popover/FeeInfoPopover";
+import InfoIcon from "@/components/icons/InfoIcon";
+import InfoPopover from "@/components/icons/InfoPopover";
 import Navbar from "@/components/Navbar";
+import PrimaryButton from "@/components/buttons/PrimaryButton";
+import SecondaryButton from "@/components/buttons/SecondaryButton";
 import TagPicker from "@/components/TagPicker";
 import EditableField from "@/components/EditableField";
 import { isFullWidth, MEDIA_TYPE } from "@/components/FieldRenderer";
@@ -61,10 +65,12 @@ import SetLimitModal from "@/components/modals/SetLimitModal";
 import EventCalendar from "@/components/forms/EventCalendar";
 import PayoutCardModal from "@/components/modals/PayoutCardModal";
 import TransactionsModal from "@/components/modals/TransactionsModal";
+import AssignApplicantModal, { type ApplicantTab } from "@/components/modals/AssignApplicantModal";
 import { formatEventDate } from "@/lib/eventDates";
 import {
     buildCommonQuestion,
     conditionKey,
+    isLockedInvoiceField,
     makeField,
     normalizeType,
     runsBy,
@@ -119,6 +125,19 @@ const INLINE =
 
 const blurOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") e.currentTarget.blur();
+};
+
+const TRACKING_INFO =
+    "Payment tracking will refer to this tab using applicant’s First Name, Last Name, Business Name, and Email.";
+
+// Centered under the Info icon (same as CreateInvoiceWizard)
+const INFO_POPOVER_STYLE: React.CSSProperties = {
+    position: "absolute",
+    top: "calc(100% + 12px)",
+    left: "50%",
+    transform: "translateX(-50%)",
+    width: 245,
+    zIndex: 20,
 };
 
 /** Closes a popover on outside click or Escape */
@@ -326,11 +345,13 @@ function ItemCard({
     onChange,
     onDelete,
     onUploadImage,
+    onAssign,
 }: {
     item: InvoiceItem;
     onChange: (updates: Partial<InvoiceItem>) => void;
     onDelete: () => void;
     onUploadImage: (file: File) => Promise<string>;
+    onAssign: () => void;
 }) {
     const [name, setName] = useState(item.name);
     const [description, setDescription] = useState(item.description);
@@ -446,8 +467,7 @@ function ItemCard({
                             </button>
                         )}
                     </span>
-                    {/* TODO: open applicant picker (applicants from the tracked form tab) */}
-                    <button type="button" className="cursor-pointer underline hover:text-[#262626]">
+                    <button type="button" onClick={onAssign} className="cursor-pointer underline hover:text-[#262626]">
                         {item.assigned_to.length
                             ? `Assigned to ${item.assigned_to.length} applicant${item.assigned_to.length === 1 ? "" : "s"}`
                             : "Assign To Applicant"}
@@ -572,6 +592,7 @@ function ItemSection({
     onChange,
     onDelete,
     onUploadImage,
+    onAssign,
 }: {
     label: string;
     required?: boolean;
@@ -584,6 +605,7 @@ function ItemSection({
     onChange: (id: string, updates: Partial<InvoiceItem>) => void;
     onDelete: (id: string) => void;
     onUploadImage: (file: File) => Promise<string>;
+    onAssign: (id: string) => void;
 }) {
     return (
         <section className="flex flex-col font-inter">
@@ -600,6 +622,7 @@ function ItemSection({
                             onChange={(updates) => onChange(item.id, updates)}
                             onDelete={() => onDelete(item.id)}
                             onUploadImage={onUploadImage}
+                            onAssign={() => onAssign(item.id)}
                         />
                         <ItemRail
                             canMoveUp={i > 0}
@@ -648,7 +671,7 @@ function FeeSetting({
         <div className="flex flex-col gap-[10px]">
             <div className="flex items-center gap-[8px] text-[15px] text-[#262626]">
                 <span title={info} aria-label={info} className="text-[#A5A5A5]">
-                    <Info aria-hidden="true" className="h-[14px] w-[14px]" strokeWidth={1.5} />
+                    <FeeInfoPopover />
                 </span>
                 {label}
             </div>
@@ -656,14 +679,14 @@ function FeeSetting({
                 type="button"
                 aria-expanded={open}
                 onClick={() => setOpen((v) => !v)}
-                className="flex w-fit cursor-pointer items-center gap-[8px] text-[13px] text-[#A5A5A5] hover:text-[#262626]"
+                className="flex w-fit cursor-pointer items-center gap-[5px] text-[13px] text-[#A5A5A5] hover:text-[#262626]"
             >
                 <ChevronUp
                     aria-hidden="true"
                     className={`h-[14px] w-[14px] transition-transform ${open ? "" : "rotate-180"}`}
                     strokeWidth={1.5}
                 />
-                Contributor <span>*</span>
+                Contributor<span className="text-[#dc2626]">*</span>
             </button>
             {open && (
                 <div
@@ -677,7 +700,10 @@ function FeeSetting({
                                 type="radio"
                                 name={name}
                                 checked={value === opt.value}
-                                onChange={() => onChange(opt.value)}
+                                onChange={() => {
+                                    onChange(opt.value);
+                                    setOpen(false);
+                                }}
                                 className="size-[16px] cursor-pointer accent-[#262626]"
                             />
                             {opt.label}
@@ -728,6 +754,7 @@ export default function EditInvoicePage() {
     const [editingDescription, setEditingDescription] = useState(false);
     const [dateOpen, setDateOpen] = useState(false);
     const [trackingOpen, setTrackingOpen] = useState(false);
+    const [trackingInfoOpen, setTrackingInfoOpen] = useState(false);
     const [uploadingCover, setUploadingCover] = useState(false);
 
     const [setLimitOpen, setSetLimitOpen] = useState(false);
@@ -736,9 +763,15 @@ export default function EditInvoicePage() {
     const [publishOpen, setPublishOpen] = useState(false);
     const [publishing, setPublishing] = useState(false);
     const [publicUrl, setPublicUrl] = useState<string | null>(null);
+    const [assigning, setAssigning] = useState<{ key: ItemListKey; id: string } | null>(null);
+    // TODO: load the tracked form's applicants, grouped by tab
+    const [applicantTabs, setApplicantTabs] = useState<ApplicantTab[]>([]);    
+
+    const trackingInfoRef = useRef<HTMLDivElement>(null);
 
     useDismiss(dateOpen, dateRef, () => setDateOpen(false));
     useDismiss(trackingOpen, trackingRef, () => setTrackingOpen(false));
+    useDismiss(trackingInfoOpen, trackingInfoRef, () => setTrackingInfoOpen(false));
 
     const fields = useMemo(() => invoice?.fields ?? [], [invoice?.fields]);
     /** Invoice premade questions not on the invoice yet */
@@ -805,7 +838,9 @@ export default function EditInvoicePage() {
             }
 
             const raw: Invoice = invoiceJson.invoice;
-            const loadedFields = withInvoiceBackfills(raw.fields);
+            const loadedFields = withInvoiceBackfills(raw.fields).map((f) =>
+                isLockedInvoiceField(f) && !f.required ? { ...f, required: true } : f,
+            );
             const inv: Invoice = { ...raw, fields: loadedFields };
             invoiceRef.current = inv;
             history.current = { past: [], future: [], lastKey: null, lastAt: 0 };
@@ -877,7 +912,7 @@ export default function EditInvoicePage() {
 
     // Latest handlers for the global key listener
     const shortcuts = useRef({ undo, redo, blocked: false });
-    shortcuts.current = { undo, redo, blocked: setLimitOpen || publishOpen || cardOpen || txOpen };
+    shortcuts.current = { undo, redo, blocked: setLimitOpen || publishOpen || cardOpen || txOpen || Boolean(assigning) };
 
     useEffect(() => {
         const onKey = (e: globalThis.KeyboardEvent) => {
@@ -905,10 +940,15 @@ export default function EditInvoicePage() {
         commit({ fields: reindex(next) }, coalesceKey);
     };
 
-    const updateField = (id: string, updates: Partial<Field>) => {
+    const updateField = (id: string, requested: Partial<Field>) => {
         const list = fieldsNow();
         const current = list.find((f) => f.id === id);
         if (!current) return;
+
+        // Locked identity questions always stay required
+        const updates = { ...requested };
+        if (isLockedInvoiceField(current)) delete updates.required;
+        if (!Object.keys(updates).length) return;
 
         // Follow-ups this change would leave behind, and options that were renamed
         let orphanIds: string[] = [];
@@ -962,7 +1002,7 @@ export default function EditInvoicePage() {
         const list = fieldsNow();
         const allowed = ids.filter((id) => {
             const f = list.find((x) => x.id === id);
-            return f && !isProtectedInvoiceField(f);
+            return f && !isProtectedInvoiceField(f) && !isLockedInvoiceField(f);
         });
         if (!allowed.length) {
             alert(PROTECTED_INVOICE_MESSAGE);
@@ -1232,7 +1272,10 @@ export default function EditInvoicePage() {
         onChange: (id: string, updates: Partial<InvoiceItem>) => updateItem(key, id, updates),
         onDelete: (id: string) => deleteItem(key, id),
         onUploadImage: uploadItemImage,
+        onAssign: (id: string) => setAssigning({ key, id }),
     });
+
+    const assignItem = assigning ? invoice?.[assigning.key]?.find((i) => i.id === assigning.id) ?? null : null;
 
     /* ---------- Actions ---------- */
     const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1329,7 +1372,26 @@ export default function EditInvoicePage() {
             ref={trackingRef}
             className="relative mt-[40px] flex flex-wrap items-center gap-[8px] font-inter text-[15px] text-[#262626]"
         >
-            <Info aria-hidden="true" className="h-4 w-4 text-[#A5A5A5]" strokeWidth={1.5} />
+            <div ref={trackingInfoRef} className="relative flex">
+                <button
+                    type="button"
+                    onClick={() => setTrackingInfoOpen((v) => !v)}
+                    aria-label="About payment tracking"
+                    aria-expanded={trackingInfoOpen}
+                    className="flex size-[18px] cursor-pointer items-center justify-center"
+                >
+                    <InfoIcon />
+                </button>
+
+                <div style={INFO_POPOVER_STYLE}>
+                    <InfoPopover
+                        open={trackingInfoOpen}
+                        text={TRACKING_INFO}
+                        onClose={() => setTrackingInfoOpen(false)}
+                        width={245}
+                    />
+                </div>
+            </div>
             {invoice.form_id ? (
                 <>
                     <span>Payment tracking referencing to</span>
@@ -1402,6 +1464,8 @@ export default function EditInvoicePage() {
                                     CONDITIONAL_TYPES.has(normalizeType(field.type)) ? (option) => addFollowUp(field.id, option) : undefined
                                 }
                                 onUploadMedia={uploadMedia}
+                                requiredLocked={isLockedInvoiceField(field)}
+                                canDelete={!isLockedInvoiceField(field)}
                             />
                         </div>
                     ))}
@@ -1482,7 +1546,7 @@ export default function EditInvoicePage() {
 
     return (
         <CommonQuestionsProvider value={missingPresets}>
-            <main className={`flex min-h-screen flex-col bg-[#F7F7F7] ${setLimitOpen || publishOpen || cardOpen || txOpen ? "h-screen overflow-hidden" : ""}`}>
+            <main className={`flex min-h-screen flex-col bg-[#F7F7F7] ${setLimitOpen || publishOpen || cardOpen || txOpen || assigning ? "h-screen overflow-hidden" : ""}`}>
                 <Navbar />
 
                 {/* Header */}
@@ -1539,21 +1603,21 @@ export default function EditInvoicePage() {
                                 </button>
                             </div>
 
-                            <button
-                                type="button"
-                                onClick={() => setSetLimitOpen(true)}
-                                className="h-[34px] w-[150px] cursor-pointer rounded-full border border-[#262626] font-inter text-[15px] text-[#262626] transition-colors hover:bg-black/5"
-                            >
+                            <SecondaryButton onClick={() => setSetLimitOpen(true)} className="!h-[34px]">
                                 Set Limit
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handlePublish}
-                                disabled={publishing}
-                                className="h-[34px] w-[150px] cursor-pointer rounded-full bg-[#262626] font-inter text-[15px] text-white transition-colors hover:bg-black disabled:opacity-50"
+                            </SecondaryButton>
+                            <PrimaryButton
+                                href="#"
+                                icon="none"
+                                ariaLabel={publishing ? "Publishing" : "Publish"}
+                                onClick={(e) => {
+                                    e.preventDefault();
+                                    if (!publishing) void handlePublish();
+                                }}
+                                className={`!h-[34px] w-[150px] font-inter ${publishing ? "pointer-events-none opacity-50" : ""}`}
                             >
                                 {publishing ? "Publishing…" : "Publish"}
-                            </button>
+                            </PrimaryButton>
                             <button
                                 type="button"
                                 onClick={handlePreview}
@@ -1866,6 +1930,15 @@ export default function EditInvoicePage() {
                     />
                 )}
                 {txOpen && <TransactionsModal onClose={() => setTxOpen(false)} />}
+
+                <AssignApplicantModal
+                    open={Boolean(assignItem)}
+                    onClose={() => setAssigning(null)}
+                    itemName={assignItem?.name ?? ""}
+                    tabs={applicantTabs}
+                    selectedIds={assignItem?.assigned_to ?? []}
+                    onChange={(next) => assigning && updateItem(assigning.key, assigning.id, { assigned_to: next })}
+                />
             </main>
         </CommonQuestionsProvider>
     );

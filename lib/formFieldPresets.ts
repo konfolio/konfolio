@@ -30,6 +30,9 @@ export const isQuestionType = (type: string) => !NON_QUESTION_TYPES.has(type);
 
 export const PROTECTED_FIELD_KEYS = ["first_name", "last_name", "preferred_name", "email", "business_name"];
 
+export const INVOICE_LOCKED_KEYS = new Set(["first_name", "last_name", "business_name", "email"]);
+export const isLockedInvoiceField = (f: Pick<Field, "field_key">) => INVOICE_LOCKED_KEYS.has(f.field_key);
+
 /** Default blocks for built-in questions; back-fills forms saved before groups existed */
 export const DEFAULT_GROUPS: Record<string, string> = {
   first_name: "name",

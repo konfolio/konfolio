@@ -1,9 +1,9 @@
 "use client";
 
-// Need to connect to backend. API notes from Claude:
-// GET /api/forms/:id/access returns { members: FormMember[] }
-// POST /api/forms/:id/access takes { email, role } to invite someone
-// PATCH /api/forms/:id/access/:memberId takes { role }; role is "viewer" or "editor"
+// Need to connect to backend. API notes (forms and invoices use the same shape):
+// GET   /api/{forms|invoices}/:id/access              returns { members: FormMember[] }
+// POST  /api/{forms|invoices}/:id/access              takes { email, role } to invite someone
+// PATCH /api/{forms|invoices}/:id/access/:memberId    takes { role }; role is "viewer" or "editor"
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
@@ -20,7 +20,13 @@ export type FormMember = {
   role: AccessRole;
 };
 
-type Props = { open: boolean; formId: string; onClose: () => void };
+type Props = {
+  open: boolean;
+  formId: string;
+  onClose: () => void;
+  /** What is being shared; picks the API route and wording */
+  kind?: "form" | "invoice";
+};
 
 const ROLE_OPTIONS: { value: EditableRole; label: string }[] = [
   { value: "viewer", label: "Can View" },
@@ -143,7 +149,7 @@ function RoleSelect({ value, onChange, disabled, label }: { value: EditableRole;
   );
 }
 
-export default function ShareFormModal({ open, formId, onClose }: Props) {
+export default function ShareFormModal({ open, formId, onClose, kind = "form" }: Props) {
   const [members, setMembers] = useState<FormMember[]>([]);
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
@@ -151,6 +157,9 @@ export default function ShareFormModal({ open, formId, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const titleId = useId();
+
+  const accessUrl = `/api/${kind === "invoice" ? "invoices" : "forms"}/${formId}/access`;
+  const noun = kind === "invoice" ? "invoice" : "form";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -162,7 +171,7 @@ export default function ShareFormModal({ open, formId, onClose }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [formId]);
+  }, [accessUrl]);
 
   useEffect(() => {
     if (!open) return;
@@ -182,11 +191,11 @@ export default function ShareFormModal({ open, formId, onClose }: Props) {
     setBusy(true);
     setMessage("");
     try {
-      await send(`/api/forms/${formId}/access`, "POST", { email: value, role: inviteRole });
+      await send(accessUrl, "POST", { email: value, role: inviteRole });
       setEmail("");
       await load();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to share this form.");
+      setMessage(error instanceof Error ? error.message : `Unable to share this ${noun}.`);
     } finally {
       setBusy(false);
     }
@@ -197,7 +206,7 @@ export default function ShareFormModal({ open, formId, onClose }: Props) {
     setMembers((ms) => ms.map((m) => (m.id === member.id ? { ...m, role } : m)));
     setMessage("");
     try {
-      await send(`/api/forms/${formId}/access/${member.id}`, "PATCH", { role });
+      await send(`${accessUrl}/${member.id}`, "PATCH", { role });
     } catch (error) {
       setMembers(previous);
       setMessage(error instanceof Error ? error.message : "Unable to update access.");
@@ -220,7 +229,7 @@ export default function ShareFormModal({ open, formId, onClose }: Props) {
         onKeyDown={(e) => { if (e.key === "Escape" && !busy) onClose(); }}
         className="relative flex max-h-full w-full max-w-[757px] flex-col overflow-hidden rounded-[15px] bg-white px-5 pb-[30px] pt-[28px] text-[#262626] sm:px-[56px]"
       >
-        <h2 id={titleId} className="mb-[24px] px-8 text-center text-[20px] leading-[1.4]">Share This Form</h2>
+        <h2 id={titleId} className="mb-[24px] px-8 text-center text-[20px] leading-[1.4]">Share This {kind === "invoice" ? "Invoice" : "Form"}</h2>
         <button
           type="button"
           aria-label="Close"

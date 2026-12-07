@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
-import { Copy, Link as LinkIcon, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { Copy, Link as LinkIcon, MoreVertical, Pencil, Trash2, UserPlus } from "lucide-react";
+import ShareFormModal from "@/components/modals/ShareFormModal";
 import TimeIcon from "@/components/icons/TimeIcon";
 import EyeIcon from "@/components/icons/EyeIcon";
 import UserIcon from "@/components/icons/UserIcon";
@@ -59,6 +60,7 @@ export default function OrganizerInvoiceCard({ invoice, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [message, setMessage] = useState("");
+  const [shareOpen, setShareOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
@@ -162,7 +164,16 @@ export default function OrganizerInvoiceCard({ invoice, onChanged }: Props) {
                 }}
                 className="absolute right-0 top-[32px] z-30 flex w-[224px] flex-col gap-[5px] rounded-[15px] bg-white p-[10px] drop-shadow-[2px_2px_5px_rgba(0,0,0,0.1)]"
               >
-                <MenuItem icon={LinkIcon} label="Copy Invoice URL" autoFocus onClick={() => void copyUrl()} />
+                <MenuItem
+                  icon={UserPlus}
+                  label="Share Access"
+                  autoFocus
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setShareOpen(true);
+                  }}
+                />
+                <MenuItem icon={LinkIcon} label="Copy Invoice URL" onClick={() => void copyUrl()} />
                 <MenuItem
                   icon={Pencil}
                   label="Edit Name"
@@ -263,6 +274,15 @@ export default function OrganizerInvoiceCard({ invoice, onChanged }: Props) {
         title="Delete this invoice?"
         subtitle="This invoice and its payment records cannot be recovered after deletion."
         isDeleting={busy}
+      />
+      <ShareFormModal
+        open={shareOpen}
+        formId={invoice.id}
+        kind="invoice"
+        onClose={() => {
+          setShareOpen(false);
+          menuButtonRef.current?.focus();
+        }}
       />
     </article>
   );

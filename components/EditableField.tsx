@@ -10,6 +10,7 @@ import {
   FileText,
   Image as ImageIcon,
   Link as LinkIcon,
+  MoreVertical,
   Trash2,
 } from "lucide-react";
 import { DEFAULT_WORD_LIMIT, FILE_TYPES, MEDIA_TYPE, fileTypeLabels, isImageUrl, isKonfolioLinkField, isMerchandiseField } from "@/components/FieldRenderer";
@@ -42,6 +43,10 @@ type Props = {
   followUps?: Record<string, number>;
   onFollowUp?: (option: string) => void;
   onUploadMedia?: (file: File) => Promise<string>;
+  /** Always required: the Required toggle is shown checked and can't be changed */
+  requiredLocked?: boolean;
+  /** False hides deletion: the delete button is disabled */
+  canDelete?: boolean;
 };
 
 function OptionMark({ type, faded = false }: { type: "radio" | "checkbox"; faded?: boolean }) {
@@ -147,19 +152,40 @@ function WordLimitInput({ value, onChange }: { value: number; onChange: (n: numb
 }
 
 /** "Required" checkbox under each question */
-function RequiredToggle({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
+function RequiredToggle({
+  checked,
+  onChange,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
-    <label className="inline-flex cursor-pointer items-center gap-[8px] font-inter text-[15px] leading-[140%] text-[#A5A5A5]">
+    <label
+      title={disabled ? "This question is always required" : undefined}
+      className={`inline-flex items-center gap-[8px] font-inter text-[15px] leading-[140%] text-[#A5A5A5] ${
+        disabled ? "cursor-not-allowed" : "cursor-pointer"
+      }`}
+    >
       <input
         type="checkbox"
         checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
+        disabled={disabled}
+        onChange={(e) => {
+          if (!disabled) onChange(e.target.checked);
+        }}
         className="peer sr-only"
       />
       <span
         aria-hidden="true"
-        className={`flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#262626]/30 ${checked ? "border-[#262626] bg-[#262626]" : "border-[#A5A5A5] bg-white"
-          }`}
+        className={`flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#262626]/30 ${
+          checked
+            ? disabled
+              ? "border-[#A5A5A5] bg-[#A5A5A5]"
+              : "border-[#262626] bg-[#262626]"
+            : "border-[#A5A5A5] bg-white"
+        }`}
       >
         {checked && <Check className="h-[12px] w-[12px] text-white" strokeWidth={2.5} />}
       </span>
@@ -630,6 +656,8 @@ export default function EditableField({
   followUps,
   onFollowUp,
   onUploadMedia,
+  requiredLocked = false,
+  canDelete = true,
 }: Props) {
 
   const [builtInTagsOpen, setBuiltInTagsOpen] = useState(false);
@@ -658,7 +686,20 @@ export default function EditableField({
     onChange(updates);
   };
 
-  const actions = (
+  // Locked questions (invoice identity fields): no type change, duplicate or move
+  const menuLocked = requiredLocked || !canDelete;
+
+  const actions = menuLocked ? (
+    <button
+      type="button"
+      disabled
+      aria-label="Question options unavailable"
+      title="This question can't be changed"
+      className="flex h-[24px] w-[24px] cursor-not-allowed items-center justify-center text-[#D3D3D3]"
+    >
+      <MoreVertical className="h-[18px] w-[18px]" strokeWidth={1.5} />
+    </button>
+  ) : (
     <FieldActionsMenu
       currentType={type}
       canChangeType={question}
@@ -841,7 +882,11 @@ export default function EditableField({
 
       {question && (
         <div className={`mt-[12px] flex items-center justify-between gap-[12px] ${REVEAL}`}>
-          <RequiredToggle checked={Boolean(field.required)} onChange={(required) => onChange({ required })} />
+          <RequiredToggle
+            checked={requiredLocked || Boolean(field.required)}
+            disabled={requiredLocked}
+            onChange={(required) => onChange({ required })}
+          />
           {footerExtra}
         </div>
       )}
@@ -853,7 +898,9 @@ export default function EditableField({
           <AddFieldMenu onSelect={onAdd} label="Add question next to this one" exclude={["divider"]} />
           <button
             type="button"
-            aria-label="Delete question"
+            aria-label={canDelete ? "Delete question" : "This question can't be deleted"}
+            title={canDelete ? undefined : "This question can't be deleted"}
+            disabled={!canDelete}
             onClick={onDelete}
             className="flex h-[24px] w-[24px] cursor-pointer items-center justify-center text-[#A5A5A5] transition-colors hover:text-[#FF4603] disabled:cursor-not-allowed disabled:text-[#D3D3D3] disabled:hover:text-[#D3D3D3]"
           >
