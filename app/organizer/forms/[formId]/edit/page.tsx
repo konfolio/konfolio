@@ -983,6 +983,9 @@ export default function EditOrganizerFormPage() {
                 <span>
                   {appCount} application{appCount === 1 ? "" : "s"}
                 </span>
+                <span aria-current="page" className="underline">
+                  Edit Form
+                </span>
                 {saving && <span>Saving…</span>}
               </div>
             </div>

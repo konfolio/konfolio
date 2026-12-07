@@ -226,7 +226,7 @@ export default function PublicKonfolioView({
   if (template === "square") {
     return (
       <main className={embedded ? "w-full" : "w-full min-h-screen overflow-x-hidden"} style={{ backgroundColor }}>
-        <div className={embedded ? "w-full px-4" : "w-full px-0 min-[701px]:py-0 min-[1200px]:px-[80px] xl:px-[120px]"}>
+        <div className={embedded ? "…unchanged…" : "w-full px-[24px] min-[701px]:px-[40px] min-[1200px]:px-[80px] xl:px-[120px]"}>
           <div
             data-thumbnail-target="konfolio-grid"
             className="mx-auto w-full max-w-[1512px]"
@@ -265,7 +265,7 @@ export default function PublicKonfolioView({
               />
             </div>
 
-            <div className={embedded ? "flex w-full items-stretch justify-center gap-4 [&>aside]:min-h-0 [&>aside]:w-[30%] [&>aside]:shrink-0 [&>section]:min-w-0 [&>section]:py-4 [&>section>div>div.grid]:grid-cols-3 [&>section>div>div.grid]:gap-3 [&>section>div>div.grid>div]:order-none" : "hidden w-full flex-row items-start justify-center gap-[20px] min-[701px]:flex"}>
+            <div className={embedded ? "flex w-full items-stretch justify-center gap-4 [&>aside]:min-h-0 [&>aside]:w-[30%] [&>aside]:shrink-0 [&>section]:min-w-0 [&>section]:py-4 [&>section>div>div.grid]:grid-cols-3 [&>section>div>div.grid]:gap-3 [&>section>div>div.grid>div]:order-none" : "hidden w-full flex-row items-start justify-center gap-[15px] min-[701px]:flex"}>
               <EditSquareProfileSidebar
                 editable={false}
                 backHref={backHref}

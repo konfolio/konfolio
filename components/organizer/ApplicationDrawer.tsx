@@ -9,14 +9,17 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
-import { AppRow, Field } from "./ApplicationsTable";
+import { Check, ChevronUp, Copy, ExternalLink, MapPin } from "lucide-react";
+import { AppRow, Field, formatTimeSubmitted } from "./ApplicationsTable";
 import type { PortfolioHeaderControls } from "./OrganizerFormHeader";
 import ApplicantsExpand from "./ApplicantsExpand";
 import PublicKonfolioView from "@/components/public/PublicKonfolioView";
+import { stripHtml } from "@/components/forms/RichText";
 import type { SocialKey } from "@/lib/socialKeys";
+import { parseEventLine } from "@/lib/previousVends";
 
 import HomeIcon from "@/components/icons/HomeIcon";
+import ArrowDown from "@/components/icons/ArrowDown";
 import ShopIcon from "@/components/icons/ShopIcon";
 import InstagramIcon from "@/components/icons/InstagramIcon";
 import XIcon from "@/components/icons/XIcon";
@@ -45,6 +48,12 @@ const OTHER_STATUS_LABELS: Record<AppRow["status"], string> = {
   pending: "Pending",
 };
 
+const OTHER_STATUS_STYLES: Record<AppRow["status"], string> = {
+  accepted: "border-[#9ED89E] bg-[#E6F6E6] text-[#2F7D32]",
+  rejected: "border-[#F2B8B8] bg-[#FCEBEB] text-[#A32D2D]",
+  pending: "border-[#D3D3D3] bg-[#F7F7F7] text-[#A5A5A5]",
+};
+
 const STATUS_TEXT_STYLES: Record<AppRow["status"], string> = {
   pending: "text-[#262626]",
   accepted: "text-[#3B6D11]",
@@ -57,9 +66,31 @@ type OtherApplication = {
   formTitle: string | null;
 };
 
-// How many applications on each side of the active one stay mounted so
-// flicking to them is instant (images already loaded, portfolio painted).
+/** Applications kept mounted on each side of the active one (instant paging) */
 const WINDOW = 2;
+
+/* ---------- fullPage-style paging ---------- */
+/** How much of the next applicant peeks in below */
+const PEEK = 48;
+const GAP = 35;
+const TOP_PAD = 20;
+const DURATION = 700;
+/** fullPage.js default easing */
+const EASING = "cubic-bezier(0.645, 0.045, 0.355, 1)";
+/** Wheel events closer together than this belong to one gesture (incl. trackpad momentum) */
+const WHEEL_GESTURE_GAP = 160;
+const SWIPE_MIN = 50;
+
+const isTextEntry = (el: EventTarget | null) =>
+  el instanceof HTMLElement &&
+  (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+
+/** Whether a scrollable panel can still move in that direction */
+const canScrollFurther = (el: HTMLElement, dir: number) =>
+  dir > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0;
+
+const detailsPanelOf = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest<HTMLElement>("[data-application-details]") : null;
 
 function nameLines(app: AppRow) {
   const legalName = [app.applicant.firstName, app.applicant.lastName]
@@ -101,179 +132,172 @@ export default function ApplicationDrawer({
     return i >= 0 ? i : 0;
   }, [feed, app?.id]);
 
-  const [currentIndex, setActiveIndex] = useState(initialIndex);
+  const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const activeIndex = Math.min(currentIndex, Math.max(0, feed.length - 1));
   const [expandOpen, setExpandOpen] = useState(false);
 
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const didInitialScroll = useRef(false);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportH, setViewportH] = useState(0);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const indexRef = useRef(activeIndex);
+  indexRef.current = activeIndex;
+  const animating = useRef(false);
+  const unlockTimer = useRef<number | undefined>(undefined);
 
-  const scrollToIndex = useCallback(
-    (i: number) => {
-      const scroller = scrollerRef.current;
-      const card = cardRefs.current[i];
-      if (!scroller || !card) return;
-      const padding = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
-      scroller.scrollTo({ top: card.offsetTop - padding, behavior: "instant" });
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReducedMotion(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  // Each applicant fills the viewport, minus the peek of the next one
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const measure = () => setViewportH(el.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [feed.length > 0]);
+
+  useEffect(() => () => window.clearTimeout(unlockTimer.current), []);
+
+  /** Moves to an applicant; ignored mid-animation unless forced (buttons, picker) */
+  const goTo = useCallback(
+    (i: number, force = false) => {
+      const next = Math.max(0, Math.min(i, feed.length - 1));
+      if (next === indexRef.current || (animating.current && !force)) return;
+      animating.current = true;
+      window.clearTimeout(unlockTimer.current);
+      unlockTimer.current = window.setTimeout(() => {
+        animating.current = false;
+      }, reducedMotion ? 0 : DURATION);
+      indexRef.current = next;
+      setCurrentIndex(next);
     },
-    [],
+    [feed.length, reducedMotion],
   );
 
-  // Jump to the initially-selected card on open (no animation).
-  useLayoutEffect(() => {
-    if (didInitialScroll.current) return;
-    if (feed.length === 0) return;
-    scrollToIndex(initialIndex);
-    didInitialScroll.current = true;
-  }, [initialIndex, feed.length, scrollToIndex]);
-
+  // Wheel / trackpad: one gesture = one applicant
   useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller || feed.length < 2) return;
+    const el = viewportRef.current;
+    if (!el) return;
+    let lastWheel = 0;
 
-    let startIndex = 0;
-    let distance = 0;
-    let idleTimer: number | undefined;
-    let destination: number | undefined;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const dir = Math.sign(e.deltaY);
+      const now = performance.now();
+      const fresh = now - lastWheel > WHEEL_GESTURE_GAP;
+      lastWheel = now;
 
-    const restoreSnap = () => {
-      window.clearTimeout(idleTimer);
-      idleTimer = undefined;
-      destination = undefined;
-      scroller.style.removeProperty("scroll-snap-type");
+      // The details panel scrolls first; paging starts once it hits an edge
+      const details = detailsPanelOf(e.target);
+      if (details && canScrollFurther(details, dir)) return;
+
+      e.preventDefault();
+      if (fresh) goTo(indexRef.current + dir);
     };
 
-    const handleScrollEnd = () => {
-      if (destination !== undefined && Math.abs(scroller.scrollTop - destination) < 1) {
-        restoreSnap();
-      }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [goTo]);
+
+  // Touch: swipe up/down
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    let startY = 0;
+
+    const onStart = (e: TouchEvent) => {
+      startY = e.touches[0].clientY;
+    };
+    const onEnd = (e: TouchEvent) => {
+      const dy = startY - e.changedTouches[0].clientY;
+      if (Math.abs(dy) < SWIPE_MIN) return;
+      const details = detailsPanelOf(e.target);
+      if (details && canScrollFurther(details, Math.sign(dy))) return;
+      goTo(indexRef.current + Math.sign(dy));
     };
 
-    const handleWheel = (event: WheelEvent) => {
-      if (
-        event.ctrlKey ||
-        event.shiftKey ||
-        !event.cancelable ||
-        Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
-        (event.target instanceof Element && event.target.closest("[data-application-details]"))
-      ) return;
-
-      const [first, second] = cardRefs.current;
-      if (!first || !second) return;
-      const step = second.offsetTop - first.offsetTop;
-      if (step <= 0) return;
-
-      event.preventDefault();
-      if (idleTimer === undefined) {
-        startIndex = Math.round((destination ?? scroller.scrollTop) / step);
-        distance = 0;
-        destination = undefined;
-        scroller.style.scrollSnapType = "none";
-      }
-
-      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? step : 1;
-      const backward = startIndex > 0 ? -step : 0;
-      const forward = startIndex < feed.length - 1 ? step : 0;
-      distance = Math.max(backward, Math.min(distance + event.deltaY * unit, forward));
-      scroller.scrollTo({ top: startIndex * step + distance, behavior: "instant" });
-
-      window.clearTimeout(idleTimer);
-      // Treat the wheel events and trackpad momentum in one burst as one gesture.
-      idleTimer = window.setTimeout(() => {
-        idleTimer = undefined;
-        const nextIndex = startIndex + (Math.abs(distance) > step / 2 ? Math.sign(distance) : 0);
-        destination = nextIndex * step;
-        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (reducedMotion || Math.abs(scroller.scrollTop - destination) < 1) {
-          scroller.scrollTo({ top: destination, behavior: "instant" });
-          restoreSnap();
-        } else {
-          scroller.scrollTo({ top: destination, behavior: "smooth" });
-        }
-      }, 160);
-    };
-
-    scroller.addEventListener("wheel", handleWheel, { passive: false });
-    scroller.addEventListener("scrollend", handleScrollEnd);
-    scroller.addEventListener("pointerdown", restoreSnap);
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchend", onEnd, { passive: true });
     return () => {
-      restoreSnap();
-      scroller.removeEventListener("wheel", handleWheel);
-      scroller.removeEventListener("scrollend", handleScrollEnd);
-      scroller.removeEventListener("pointerdown", restoreSnap);
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchend", onEnd);
     };
-  }, [feed.length]);
+  }, [goTo]);
 
-  function updateActiveIndex() {
-    const scroller = scrollerRef.current;
-    const [first, second] = cardRefs.current;
-    if (!scroller || !first || !second || feed.length < 2) return;
-
-    // Every card has the same height and gap, including unloaded cards.
-    const step = second.offsetTop - first.offsetTop;
-    if (step <= 0) return;
-    const index = Math.round(scroller.scrollTop / step);
-    setActiveIndex(Math.max(0, Math.min(index, feed.length - 1)));
-  }
-
+  // Keyboard: ↑ ↓ PageUp PageDown Home End; Escape closes
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || isTextEntry(e.target)) return;
+      const step: Record<string, number> = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 };
+      if (e.key in step) {
+        e.preventDefault();
+        goTo(indexRef.current + step[e.key]);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        goTo(0, true);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        goTo(feed.length - 1, true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [goTo, onClose, feed.length]);
 
   if (!app || feed.length === 0) return null;
 
   const activeApp = feed[activeIndex] ?? app;
   const { primaryName: activeName } = nameLines(activeApp);
+  const sectionH = Math.max(320, viewportH - TOP_PAD - PEEK - GAP);
+  const offset = activeIndex * (sectionH + GAP);
 
   return (
     <>
       {renderHeader({
         onBack: onClose,
         applicant: (
-          <div className="min-w-0">
+          <div className="relative min-w-0">
             <button
               type="button"
               aria-expanded={expandOpen}
               onClick={() => setExpandOpen((open) => !open)}
-              className="relative z-50 flex min-w-0 max-w-full items-center gap-1.5 text-sm font-medium hover:text-zinc-600"
+              className="relative z-50 flex min-w-0 max-w-full items-center gap-[10px] text-[20px] leading-[1.4] text-[#262626] hover:opacity-70"
             >
-              <span className="h-[22px] w-[22px] shrink-0 overflow-hidden rounded-full bg-[#E9E9E9]">
+              <span className="h-[26px] w-[26px] shrink-0 overflow-hidden rounded-full bg-[#E9E9E9]">
                 {activeApp.applicant.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={activeApp.applicant.avatarUrl}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
+                  <img src={activeApp.applicant.avatarUrl} alt="" className="h-full w-full object-cover" />
                 ) : (
-                  <span className="flex h-full w-full items-center justify-center text-[10px] text-black/40">
+                  <span className="flex h-full w-full items-center justify-center text-[12px] text-black/40">
                     {activeName.charAt(0).toUpperCase()}
                   </span>
                 )}
               </span>
-              <span className="truncate" title={activeName}>{activeName}</span>
-              <ChevronDown size={14} className="shrink-0" />
+              <span className="min-w-0 truncate" title={activeName}>{activeName}</span>
+              <ArrowDown className="shrink-0 text-[#262626]" />
             </button>
             {expandOpen && (
               <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setExpandOpen(false)}
-                />
-                <div className="absolute left-3 top-full z-50">
+                <div className="fixed inset-0 z-40" onClick={() => setExpandOpen(false)} />
+                <div className="absolute left-0 top-full z-50 mt-[8px]">
                   <ApplicantsExpand
                     applicants={feed}
                     currentAppId={activeApp.id}
                     onSelect={(a) => {
                       setExpandOpen(false);
                       const i = feed.findIndex((x) => x.id === a.id);
-                      if (i >= 0) {
-                        scrollToIndex(i);
-                      }
+                      if (i >= 0) goTo(i, true);
                     }}
                   />
                 </div>
@@ -282,52 +306,68 @@ export default function ApplicationDrawer({
           </div>
         ),
         navigation: (
-          <div className="flex shrink-0 items-center gap-1">
-            <span className="shrink-0 whitespace-nowrap text-[13px] text-black/40">
+          <div className="flex shrink-0 items-center gap-[4px] font-inter">
+            <span className="whitespace-nowrap text-[13px] text-[#A5A5A5]">
               {activeIndex + 1} / {feed.length}
             </span>
-
             <button
               type="button"
               aria-label="Previous applicant"
-              title="Previous applicant"
+              title="Previous applicant (↑)"
               disabled={activeIndex === 0}
-              onClick={() => scrollToIndex(activeIndex - 1)}
-              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-zinc-100 disabled:opacity-30"
+              onClick={() => goTo(activeIndex - 1, true)}
+              className="grid size-[30px] place-items-center rounded-full text-[#262626] hover:bg-black/5 disabled:opacity-30"
             >
-              <ChevronUp size={16} />
+              <ChevronUp size={18} strokeWidth={1.5} />
             </button>
             <button
               type="button"
               aria-label="Next applicant"
-              title="Next applicant"
+              title="Next applicant (↓)"
               disabled={activeIndex >= feed.length - 1}
-              onClick={() => scrollToIndex(activeIndex + 1)}
-              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-zinc-100 disabled:opacity-30"
+              onClick={() => goTo(activeIndex + 1, true)}
+              className="grid size-[30px] place-items-center rounded-full text-[#262626] hover:bg-black/5 disabled:opacity-30"
             >
-              <ChevronDown size={16} />
+              <ArrowDown className="pointer-events-none absolute right-[14px] top-1/2 -translate-y-1/2 text-[#262626]" />
             </button>
           </div>
         ),
       })}
-      <div className="isolate flex min-h-0 flex-1 flex-col rounded-2xl bg-[#F7F7F7]">
-        {/* Vertical scroll-snap feed */}
+
+      {/* One applicant per screen; the track slides like fullPage.js */}
+      <div
+        ref={viewportRef}
+        aria-roledescription="carousel"
+        aria-label="Applications"
+        className="relative -mx-[30px] -mt-[20px] min-h-0 flex-1 overflow-hidden px-[30px] pt-[20px]"
+      >
         <div
-          ref={scrollerRef}
-          onScroll={updateActiveIndex}
-          className="relative flex min-h-0 flex-1 snap-y snap-mandatory scroll-pt-2 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pt-2 pb-8 sm:px-3"
+          className="flex flex-col"
+          style={{
+            gap: GAP,
+            transform: `translate3d(0, ${-offset}px, 0)`,
+            transition: reducedMotion ? "none" : `transform ${DURATION}ms ${EASING}`,
+            visibility: viewportH ? "visible" : "hidden",
+          }}
         >
           {feed.map((a, i) => {
+            const active = i === activeIndex;
             const mounted = Math.abs(i - activeIndex) <= WINDOW;
             return (
-              <div
+              <section
                 key={a.id}
-                ref={(el) => {
-                  cardRefs.current[i] = el;
-                }}
-                className="h-full shrink-0 snap-start snap-always"
+                aria-roledescription="slide"
+                aria-label={`${i + 1} of ${feed.length}: ${nameLines(a).primaryName}`}
+                aria-hidden={!active}
+                onClick={active ? undefined : () => goTo(i, true)}
+                style={{ height: sectionH }}
+                className={`shrink-0 transition-[filter,opacity] duration-700 ${
+                  active ? "" : "cursor-pointer opacity-60 blur-[3px]"
+                }`}
               >
-                <div className="flex h-full w-full flex-col gap-2 md:flex-row">
+                <div
+                  className={`flex h-full w-full flex-col gap-[20px] md:flex-row md:justify-center ${active ? "" : "pointer-events-none"}`}
+                >
                   {mounted ? (
                     <ApplicationFeedItem
                       app={a}
@@ -336,12 +376,12 @@ export default function ApplicationDrawer({
                       onUpdate={(updates) => onUpdate?.(a.id, updates)}
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center text-[13px] text-black/40">
+                    <div className="flex h-full w-full items-center justify-center rounded-[15px] bg-white text-[13px] text-black/40 shadow-[5px_5px_25px_rgba(0,0,0,0.05)]">
                       {nameLines(a).primaryName}
                     </div>
                   )}
                 </div>
-              </div>
+              </section>
             );
           })}
         </div>
@@ -350,68 +390,190 @@ export default function ApplicationDrawer({
   );
 }
 
+/** Every portfolio preview is a 4:3 canvas, scaled to the available width */
+const PREVIEW_W = 1024;
+const PREVIEW_H = 768;
+const VEND_KEYS = ["vend_experience_1", "vend_experience_2", "vend_experience_3", "vend_experience_4"];
+
 function ApplicationPortfolio({ app }: { app: AppRow }) {
   const paneRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(0);
+  const [rendered, setRendered] = useState(false);
   const hasPortfolio = Boolean(app.konfolio.id && app.konfolio.content);
 
+  // The pane is exactly 4:3, so width alone sets the scale
   useLayoutEffect(() => {
     const pane = paneRef.current;
-    const canvas = canvasRef.current;
-    if (!pane || !canvas) return;
-
-    const fit = () =>
-      setScale(Math.min(
-        pane.clientWidth / canvas.offsetWidth,
-        pane.clientHeight / canvas.offsetHeight,
-      ));
-
+    if (!pane) return;
+    const fit = () => setScale(pane.clientWidth / PREVIEW_W);
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(pane);
-    observer.observe(canvas);
     return () => observer.disconnect();
-  }, [hasPortfolio]);
+  }, []);
 
-  const website = app.applicant.links?.website?.trim();
-  const externalPortfolio = website && /^https?:\/\//i.test(website) ? website : null;
+  // Hand the portfolio to the preview frame once it's listening
+  useEffect(() => {
+    if (!hasPortfolio) return;
+    const frame = iframeRef.current;
+    const payload = {
+      konfolioId: app.konfolio.id,
+      template: app.konfolio.template,
+      content: app.konfolio.content,
+      ownerBusinessName: app.applicant.businessName ?? "",
+    };
+    const send = () =>
+      frame?.contentWindow?.postMessage({ type: "konfolio-preview", payload }, window.location.origin);
+
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== frame?.contentWindow) return;
+      if (e.data?.type === "konfolio-preview-ready") send();
+      if (e.data?.type === "konfolio-preview-rendered") setRendered(true);
+    };
+
+    window.addEventListener("message", onMessage);
+    send(); // in case the frame was already listening
+    return () => window.removeEventListener("message", onMessage);
+  }, [hasPortfolio, app.konfolio.id, app.konfolio.template, app.konfolio.content, app.applicant.businessName]);
 
   return (
-    <div ref={paneRef} className="relative min-h-0 min-w-0 max-h-[900px] w-full max-w-[1500px] flex-1 self-center overflow-clip rounded-xl bg-zinc-100 md:h-full">
-      {hasPortfolio ? (
+    <div className="flex min-h-0 min-w-0 flex-1 items-start justify-center [container-type:size] md:h-full md:flex-none md:aspect-[4/3] md:max-w-[calc(100%_-_clamp(300px,30%,380px)_-_20px)]">
+      <div
+        ref={paneRef}
+        className="relative aspect-[4/3] w-[min(100cqw,calc(100cqh*4/3))] overflow-hidden rounded-[15px] bg-[#F7F7F7] shadow-[5px_5px_25px_-8px_rgba(0,0,0,0.05)]"
+      >
         <div
-          ref={canvasRef}
-          className="absolute top-1/2 left-1/2 w-[1000px]"
-          style={{ transform: `translate(-50%, -50%) scale(${scale})` }}
+          className="absolute left-0 top-0 overflow-hidden"
+          style={{
+            width: PREVIEW_W,
+            height: PREVIEW_H,
+            transform: `scale(${scale})`,
+            transformOrigin: "0 0",
+            visibility: scale ? "visible" : "hidden",
+          }}
         >
-          <PublicKonfolioView
-            konfolioId={app.konfolio.id}
-            template={app.konfolio.template}
-            content={app.konfolio.content}
-            ownerBusinessName={app.applicant.businessName ?? ""}
-            trackAnalytics={false}
-            embedded
-          />
-        </div>
-      ) : (
-        <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-          <p className="max-w-full truncate font-medium">{nameLines(app).primaryName}</p>
-          {externalPortfolio ? (
-            <a
-              href={externalPortfolio}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex max-w-full items-center gap-2 rounded-full bg-white px-4 py-2 text-sm hover:bg-zinc-50"
-            >
-              <span className="truncate">{externalPortfolio}</span>
-              <ExternalLink size={14} className="shrink-0" />
-            </a>
+          {hasPortfolio ? (
+            // Own 1024×768 viewport, so every template uses its desktop layout
+            <iframe
+              ref={iframeRef}
+              src="/embed/konfolio"
+              title={`${nameLines(app).primaryName} portfolio preview`}
+              tabIndex={-1}
+              aria-hidden="true"
+              scrolling="no"
+              className={`pointer-events-none block h-full w-full border-0 transition-opacity duration-300 ${
+                rendered ? "opacity-100" : "opacity-0"
+              }`}
+            />
           ) : (
-            <p className="text-sm text-zinc-500">No portfolio submitted</p>
+            <ExternalPortfolioCard app={app} />
           )}
         </div>
-      )}
+      </div>
+    </div>
+  );
+}
+
+/** Applicants without a Konfolio: their profile and outside portfolio link */
+function ExternalPortfolioCard({ app }: { app: AppRow }) {
+  const a = app.applicant;
+  const { primaryName } = nameLines(app);
+  const subName = (a.displayName || a.firstName || "").trim();
+  const website = a.links?.website?.trim();
+  const external = website && /^https?:\/\//i.test(website) ? website : null;
+  const socials = SOCIAL_ICONS.filter(({ key }) => key !== "website" && a.links?.[key]);
+  const tags = (a.tags ?? []).filter(Boolean);
+  const vends = VEND_KEYS.map((k) => String(app.answers?.[k] ?? "").trim())
+    .filter(Boolean)
+    .map(parseEventLine);
+
+  return (
+    <div className="flex h-full w-full justify-center bg-[#F7F7F7] font-inter text-[#262626]">
+      <div className="flex h-full w-[84%] flex-col items-center justify-center gap-[30px] bg-white px-[60px] text-center">
+        <div>
+          <p className="m-0 text-[24px] leading-[1.4]">{primaryName}</p>
+          {subName && subName !== primaryName && (
+            <p className="m-0 text-[17px] leading-[1.4] text-[#A5A5A5]">{subName}</p>
+          )}
+        </div>
+
+        {external ? (
+          <a
+            href={external}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex max-w-[440px] items-center gap-[12px] rounded-full bg-[#F7F7F7] px-[28px] py-[16px] text-[18px] hover:bg-[#EFEFEF]"
+          >
+            <HomeIcon className="h-[24px] w-[24px] shrink-0" />
+            <span className="truncate">{external}</span>
+            <ExternalLink size={16} strokeWidth={1.5} className="shrink-0 text-[#A5A5A5]" />
+          </a>
+        ) : (
+          <p className="m-0 text-[17px] text-[#A5A5A5]">No portfolio submitted</p>
+        )}
+
+        {socials.length > 0 && (
+          <div className="flex items-center gap-[20px]">
+            {socials.map(({ key, Icon }) => (
+              <a
+                key={key}
+                href={a.links![key]}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={key}
+                className="hover:opacity-70"
+              >
+                <Icon className="h-[26px] w-[26px]" />
+              </a>
+            ))}
+          </div>
+        )}
+
+        {tags.length > 0 && (
+          <div className="flex max-w-[560px] flex-wrap justify-center gap-[10px]">
+            {tags.map((t) => (
+              <span key={t} className="rounded-full border border-[#A5A5A5] px-[22px] py-[4px] text-[18px] leading-[1.4]">
+                {t}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {vends.length > 0 && (
+          <div className="flex flex-col gap-[2px]">
+            <p className="m-0 text-[14px] text-[#A5A5A5]">Previous Vends</p>
+            {vends.map((v, i) => (
+              <p key={i} className="m-0 text-[17px] leading-[1.4]">
+                {v.title}
+                {v.year && <span className="ml-[6px] text-[14px] italic text-[#A5A5A5]">{v.year}</span>}
+              </p>
+            ))}
+          </div>
+        )}
+
+        {(a.location || a.email) && (
+          <div className="flex flex-col items-center gap-[2px] text-[17px] leading-[1.4] text-[#A5A5A5]">
+            {a.location && (
+              <span className="flex items-center gap-[6px]">
+                <MapPin size={16} strokeWidth={1.5} aria-hidden />
+                {a.location}
+              </span>
+            )}
+            {a.email && <span>{a.email}</span>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Label above a block in the details panel */
+function DetailSection({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-[10px]">
+      <p className="m-0 text-[15px] leading-[1.4] text-[#262626]">{label}</p>
+      {children}
     </div>
   );
 }
@@ -429,17 +591,14 @@ function ApplicationFeedItem({
 }) {
   const [status, setStatus] = useState(app.status ?? "pending");
   const [notes, setNotes] = useState(app.organizerNotes ?? "");
-  const [otherApplications, setOtherApplications] = useState<OtherApplication[]>(
-    [],
-  );
+  const [copied, setCopied] = useState(false);
+  const [otherApplications, setOtherApplications] = useState<OtherApplication[]>([]);
 
   useEffect(() => {
     if (!app.applicant?.id) return;
     let cancelled = false;
     const load = async () => {
-      const res = await fetch(
-        `/api/applicants/${app.applicant.id}/applications`,
-      );
+      const res = await fetch(`/api/applicants/${app.applicant.id}/applications`);
       if (!res.ok || cancelled) return;
       const json = await res.json();
       const applications: OtherApplication[] = json.applications ?? [];
@@ -451,11 +610,14 @@ function ApplicationFeedItem({
     };
   }, [app.applicant?.id, app.id]);
 
-  const { primaryName, personalLine } = nameLines(app);
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [copied]);
 
-  const socialLinks = SOCIAL_ICONS.filter(
-    ({ key }) => app.applicant.links?.[key],
-  );
+  const { primaryName, personalLine } = nameLines(app);
+  const socialLinks = SOCIAL_ICONS.filter(({ key }) => app.applicant.links?.[key]);
 
   const handleStatusChange = async (newStatus: AppRow["status"]) => {
     const previous = status;
@@ -465,11 +627,8 @@ function ApplicationFeedItem({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: newStatus }),
     });
-    if (!res.ok) {
-      setStatus(previous);
-    } else {
-      onUpdate?.({ status: newStatus });
-    }
+    if (!res.ok) setStatus(previous);
+    else onUpdate?.({ status: newStatus });
   };
 
   const handleNotesBlur = async () => {
@@ -479,187 +638,148 @@ function ApplicationFeedItem({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ notes }),
     });
-    if (res.ok) {
-      onUpdate?.({ organizerNotes: notes });
+    if (res.ok) onUpdate?.({ organizerNotes: notes });
+  };
+
+  const copyEmail = async () => {
+    if (!app.applicant.email) return;
+    try {
+      await navigator.clipboard.writeText(app.applicant.email);
+      setCopied(true);
+    } catch {
+      // clipboard blocked; nothing to do
     }
   };
+
+  const answers = app.answers ?? {};
+  const questionFields = fields
+    ? [...fields].sort((a, b) => a.sort_order - b.sort_order)
+    : Object.keys(answers).map((key) => ({ id: key, field_key: key, label: key.replace(/_/g, " ") }));
+
+  const formatValue = (val: unknown) =>
+    Array.isArray(val)
+      ? val.length > 0
+        ? val.join(", ")
+        : "—"
+      : val === null || val === undefined || val === ""
+        ? "—"
+        : String(val);
 
   return (
     <>
       <ApplicationPortfolio app={app} />
 
-      {/* Meta panel */}
-      <div data-application-details className="flex h-[42%] min-h-0 min-w-0 shrink-0 flex-col overflow-y-auto overscroll-contain rounded-xl border border-zinc-200 bg-white md:h-full md:w-[28%] md:min-w-[240px] md:max-w-[420px]">
-        <div className="flex items-center justify-between border-b border-[#E9E9E9] px-[20px] py-[16px]">
-          <span className="text-[13px] text-black/40">
-            {app.createdAt
-              ? `Submitted on ${new Date(app.createdAt).toLocaleString(
-                  undefined,
-                  {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  },
-                )}`
-              : ""}
-          </span>
-          <span className="text-[13px] text-black/40">{number}</span>
+      {/* Details panel: scrolls on its own before the feed pages */}
+      <div
+        data-application-details
+        className="flex h-[45%] min-h-0 min-w-0 shrink-0 flex-col overflow-y-auto overscroll-contain rounded-[15px] bg-white px-[20px] pb-[30px] pt-[20px] font-inter text-[#262626] shadow-[5px_5px_25px_rgba(0,0,0,0.05)] md:h-full md:w-[30%] md:min-w-[300px] md:max-w-[380px]"
+      >
+        <div className="flex items-center justify-between gap-3 text-[13px] text-[#A5A5A5]">
+          <span>{app.createdAt ? `Submitted on ${formatTimeSubmitted(app.createdAt)}` : ""}</span>
+          <span>{number}</span>
         </div>
 
-        <div className="flex flex-col gap-[20px] px-[20px] py-[20px]">
-          {/* Applicant info */}
-          <div className="flex flex-col gap-[4px]">
-            <h2 className="text-[18px] font-medium text-[#262626]">
-              {primaryName}
-            </h2>
-            {personalLine && (
-              <p className="text-[13px] text-black/40">{personalLine}</p>
-            )}
-            {app.applicant.location && (
-              <div className="flex items-center gap-[4px] text-[13px] text-black/40">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                  <path
-                    d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                  />
-                  <circle
-                    cx="8"
-                    cy="6.5"
-                    r="1.5"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                  />
-                </svg>
-                {app.applicant.location}
-              </div>
-            )}
-            {app.applicant.email && (
-              <div className="flex items-center gap-[4px] text-[13px] text-black/40">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-                  <rect
-                    x="2"
-                    y="4"
-                    width="12"
-                    height="9"
-                    rx="1.5"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                  />
-                  <path
-                    d="M2 6l6 4 6-4"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                {app.applicant.email}
-              </div>
-            )}
-          </div>
-
-          {/* Social links */}
-          {socialLinks.length > 0 && (
-            <div className="flex items-center gap-[16px]">
-              {socialLinks.map(({ key, Icon }) => (
-                <a
-                  key={key}
-                  href={app.applicant.links![key]}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[#262626] hover:opacity-70"
-                >
-                  <Icon className="w-[18px] h-[18px]" />
-                </a>
-              ))}
-            </div>
+        {/* Applicant */}
+        <div className="mt-[16px] flex flex-col gap-[4px]">
+          <h2 className="m-0 truncate text-[20px] font-normal leading-[1.4]">{primaryName}</h2>
+          {personalLine && <p className="m-0 text-[15px] leading-[1.4]">{personalLine}</p>}
+          {app.applicant.location && (
+            <p className="m-0 flex items-center gap-[6px] text-[15px] leading-[1.4] text-[#A5A5A5]">
+              <MapPin size={14} strokeWidth={1.5} aria-hidden className="shrink-0" />
+              {app.applicant.location}
+            </p>
           )}
+          {app.applicant.email && (
+            <p className="m-0 flex min-w-0 items-center gap-[6px] text-[15px] leading-[1.4] text-[#A5A5A5]">
+              <a href={`mailto:${app.applicant.email}`} className="truncate hover:text-[#262626]">
+                {app.applicant.email}
+              </a>
+              <button
+                type="button"
+                onClick={copyEmail}
+                aria-label={copied ? "Email copied" : "Copy email"}
+                title={copied ? "Copied" : "Copy email"}
+                className="shrink-0 hover:text-[#262626]"
+              >
+                {copied ? <Check size={13} strokeWidth={1.5} /> : <Copy size={13} strokeWidth={1.5} />}
+              </button>
+            </p>
+          )}
+        </div>
 
-          {/* Notes */}
-          <div className="flex flex-col gap-[8px]">
-            <label className="text-[13px] text-black/40">Notes</label>
+        {socialLinks.length > 0 && (
+          <div className="mt-[20px] flex flex-wrap items-center gap-[18px]">
+            {socialLinks.map(({ key, Icon }) => (
+              <a
+                key={key}
+                href={app.applicant.links![key]}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={key}
+                className="text-[#262626] hover:opacity-70"
+              >
+                <Icon className="h-[22px] w-[22px]" />
+              </a>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-[40px] flex flex-col gap-[35px]">
+          <DetailSection label="Notes">
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               onBlur={handleNotesBlur}
-              placeholder="Add a note..."
-              rows={3}
-              className="w-full resize-none rounded-[10px] border border-[#E9E9E9] bg-[#FAFAFA] px-[12px] py-[8px] text-[13px] text-[#262626] placeholder:text-[#C0BDB4] outline-none focus:border-[#C0BDB4]"
+              aria-label="Notes"
+              rows={2}
+              className="w-full resize-none rounded-[15px] bg-[#F7F7F7] px-[20px] py-[12px] text-[15px] leading-[1.4] text-[#262626] outline-none placeholder:text-[#D3D3D3] focus:bg-[#F2F2F2]"
             />
-          </div>
+          </DetailSection>
 
-          {/* Status */}
-          <div className="flex flex-col gap-[8px]">
-            <label className="text-[13px] text-black/40">Status</label>
-            <div className="relative w-fit">
+          <DetailSection label="Status">
+            <div className="relative w-[150px]">
               <select
                 value={status}
-                onChange={(e) =>
-                  handleStatusChange(e.target.value as AppRow["status"])
-                }
-                className={`text-[13px] px-[12px] py-[8px] pr-[28px] rounded-[10px] border border-[#E9E9E9] bg-white appearance-none cursor-pointer outline-none focus:border-[#C0BDB4] ${STATUS_TEXT_STYLES[status] ?? STATUS_TEXT_STYLES.pending}`}
+                onChange={(e) => handleStatusChange(e.target.value as AppRow["status"])}
+                aria-label="Status"
+                className={`h-[26px] w-full cursor-pointer appearance-none rounded-full bg-[#EDEDED] pl-[15px] pr-[34px] text-[15px] outline-none ${
+                  STATUS_TEXT_STYLES[status] ?? STATUS_TEXT_STYLES.pending
+                }`}
               >
                 <option value="pending">Pending</option>
                 <option value="accepted">Accepted</option>
                 <option value="rejected">Rejected</option>
               </select>
-              <svg
-                className="absolute right-[10px] top-1/2 -translate-y-1/2 pointer-events-none"
-                width="12"
-                height="12"
-                viewBox="0 0 16 16"
-                fill="none"
-              >
-                <path
-                  d="M4 6l4 4 4-4"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <ArrowDown className="pointer-events-none absolute right-[14px] top-1/2 -translate-y-1/2 text-[#262626]" />
             </div>
-          </div>
+          </DetailSection>
 
-          {/* Tag usage in form */}
           {app.tagUsage && app.tagUsage.length > 0 && (
-            <div className="flex flex-col gap-[8px]">
-              <p className="text-[13px] text-black/40">Tag usage in form</p>
-              <div className="flex flex-col gap-[8px]">
+            <DetailSection label="Tag usage in form">
+              <div className="flex flex-col items-start gap-[10px]">
                 {app.tagUsage.map(({ tag, percentage }) => (
-                  <div
-                    key={tag}
-                    className="flex items-center justify-between rounded-[10px] border border-[#E9E9E9] px-[12px] py-[8px]"
-                  >
-                    <span className="text-[13px] text-[#262626]">{tag}</span>
-                    <span className="text-[13px] text-black/40">
-                      {percentage}%
+                  <div key={tag} className="flex items-center gap-[8px] text-[15px] leading-none">
+                    <span className="flex h-[25px] items-center rounded-full border border-[#A5A5A5] px-[20px]">
+                      {tag}
                     </span>
+                    <span>{percentage}%</span>
                   </div>
                 ))}
               </div>
-            </div>
+            </DetailSection>
           )}
 
-          {/* Found in other forms */}
           {otherApplications.length > 0 && (
-            <div className="flex flex-col gap-[8px]">
-              <p className="text-[13px] text-black/40">Found in other forms</p>
-              <div className="flex flex-col gap-[6px]">
+            <DetailSection label="Applicant found in other forms">
+              <div className="flex flex-col gap-[8px]">
                 {otherApplications.map((a) => (
-                  <div key={a.id} className="flex items-center justify-between">
-                    <span className="text-[13px] text-[#262626]">
+                  <div key={a.id} className="flex min-w-0 items-center gap-[12px]">
+                    <span className="min-w-0 truncate text-[15px] leading-[1.4]">
                       {a.formTitle ?? "Untitled Form"}
                     </span>
                     <span
-                      className={`text-[11px] px-[8px] py-[2px] rounded-full ${
-                        a.status === "accepted"
-                          ? "bg-[#EAF3DE] text-[#3B6D11]"
-                          : a.status === "rejected"
-                            ? "bg-[#FCEBEB] text-[#A32D2D]"
-                            : "bg-[#F7F7F7] text-black/40"
+                      className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${
+                        OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending
                       }`}
                     >
                       {OTHER_STATUS_LABELS[a.status] ?? a.status}
@@ -667,49 +787,16 @@ function ApplicationFeedItem({
                   </div>
                 ))}
               </div>
-            </div>
+            </DetailSection>
           )}
 
-          {/* Form answers */}
-          {(() => {
-            const answers = app.answers ?? {};
-            const questionFields = fields
-              ? [...fields].sort((a, b) => a.sort_order - b.sort_order)
-              : Object.keys(answers).map((key) => ({
-                  id: key,
-                  field_key: key,
-                  label: key.replace(/_/g, " "),
-                }));
-
-            if (questionFields.length === 0) return null;
-
-            return (
-              <div className="flex flex-col gap-[12px]">
-                <p className="text-[13px] text-black/40">Form answers</p>
-                <div className="flex flex-col gap-[10px]">
-                  {questionFields.map((f) => {
-                    const val = answers[f.field_key];
-                    return (
-                      <div key={f.id} className="flex flex-col gap-[6px]">
-                        <span className="text-[13px] text-black/40">
-                          {f.label}
-                        </span>
-                        <div className="rounded-[10px] border border-[#E9E9E9] bg-[#FAFAFA] px-[12px] py-[8px] text-[13px] text-[#262626]">
-                          {Array.isArray(val)
-                            ? val.length > 0
-                              ? val.join(", ")
-                              : "—"
-                            : val === null || val === undefined || val === ""
-                              ? "—"
-                              : String(val)}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+          {questionFields.map((f) => (
+            <DetailSection key={f.id} label={stripHtml(f.label) || "Question"}>
+              <div className="break-words rounded-[15px] bg-[#F7F7F7] px-[24px] py-[10px] text-[15px] leading-[1.4]">
+                {formatValue(answers[f.field_key])}
               </div>
-            );
-          })()}
+            </DetailSection>
+          ))}
         </div>
       </div>
     </>

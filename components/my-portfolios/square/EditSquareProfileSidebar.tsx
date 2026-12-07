@@ -771,8 +771,8 @@ export default function EditSquareProfileSidebar({
   return (
     <aside
       className={[
-        "relative flex w-full max-w-[316px] shrink-0 self-stretch flex-col items-center gap-[10px] px-[20px] lg:min-h-screen",
-        editable ? "" : "py-[30px] lg:py-[40px]",
+        "relative flex shrink-0 self-stretch flex-col items-center gap-[10px] lg:min-h-screen",
+        editable ? "w-full max-w-[316px] px-[20px]" : "w-[clamp(240px,25vw,316px)] px-[16px] py-[30px] lg:py-[40px]",
       ].join(" ")}
       style={{ backgroundColor: localBanner }}
     >
@@ -858,11 +858,16 @@ export default function EditSquareProfileSidebar({
         </div>
       )}
 
-      <div className="w-full max-w-[276px] flex-1 flex flex-col items-center justify-center gap-[30px]">
+      <div
+        className={[
+          "w-full max-w-[276px] flex-1 flex flex-col items-center justify-center",
+          editable ? "gap-[30px]" : "mt-[28px] gap-[20px]",
+        ].join(" ")}
+      >
         <div className="w-full max-w-[276px] flex flex-col items-center gap-[10px]">
           <div
             className={[
-              "relative w-[189px] h-[189px] bg-white rounded-[15px] overflow-hidden",
+              "relative aspect-square w-[clamp(120px,min(14vw,24vh),189px)] shrink-0 overflow-hidden rounded-[8%] bg-white",
               editable ? "cursor-pointer" : "cursor-default",
             ].join(" ")}
             onDrop={onDrop}
@@ -904,7 +909,7 @@ export default function EditSquareProfileSidebar({
                 <div className="w-[52px] h-[52px] flex items-center justify-center text-[#A5A5A5] [&_path]:stroke-[#A5A5A5] [&_path]:fill-[#A5A5A5]">
                   <ImageIcon />
                 </div>
-                <p className="m-0 w-[140px] font-inter font-normal text-[11px] leading-[13px] text-center text-black/40">
+                <p className="m-0 w-[74%] font-inter font-normal text-[11px] leading-[13px] text-center text-black/40">
                   {editable ? "Drop image here or click to open files" : ""}
                 </p>
               </div>
@@ -1001,12 +1006,12 @@ export default function EditSquareProfileSidebar({
             </div>
           ) : null
         ) : (
-          <div className="w-full max-w-[276px] flex flex-wrap justify-center gap-[10px]">
+          <div className="w-full max-w-[276px] flex flex-wrap justify-center gap-[6px]">
             {(Array.isArray(merchTags) ? merchTags : []).slice(0, 8).map((t) => (
               <div
                 key={t}
                 className={[
-                  "flex h-[24px] items-center justify-center rounded-full border border-[0.5px] px-[20px] py-[7px]",
+                  "flex h-[24px] items-center justify-center rounded-full border border-[0.5px] px-[14px] py-[7px]",
                   bannerIsDark ? "border-white/30" : "border-[#A5A5A5]/50",
                 ].join(" ")}
                 style={{
@@ -1029,7 +1034,7 @@ export default function EditSquareProfileSidebar({
         )}
 
         {showPrevVendsSection ? (
-          <div className="relative z-[10] w-[276px] flex flex-col items-center gap-[8px]">
+          <div className="relative z-[10] w-full max-w-[276px] flex flex-col items-center gap-[8px]">
             <p className={`m-0 w-full text-center font-inter font-normal text-[15px] leading-[140%] ${secondaryTextClass}`}>
               Previous Vends
             </p>

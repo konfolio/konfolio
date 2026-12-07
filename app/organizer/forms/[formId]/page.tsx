@@ -234,10 +234,10 @@ export default function OrganizerFormPage() {
   );
 
   return (
-    <div className="flex h-dvh min-h-[360px] flex-col bg-white text-zinc-900">
+    <div className="flex h-dvh min-h-[360px] flex-col bg-[#F7F7F7] text-[#262626]">
       <div className="shrink-0"><Navbar /></div>
 
-      <div className="flex min-h-0 w-full flex-1 flex-col px-3 sm:px-6 lg:px-10">
+      <div className="flex min-h-0 w-full flex-1 flex-col px-[3vw]">
         {selectedApp ? (
           <ApplicationDrawer
             app={apps.find((app) => app.id === selectedApp.id) ?? selectedApp}

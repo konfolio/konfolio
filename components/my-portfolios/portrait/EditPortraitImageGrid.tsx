@@ -449,7 +449,7 @@ export default function EditPortraitImageGrid({
   return (
     <section
       ref={sectionRef}
-      className="mx-auto flex w-full flex-col items-center justify-center px-0 py-0 min-[851px]:pb-6"
+      className="mx-auto flex w-full flex-col items-center justify-center px-0 py-0 min-[851px]:pt-[15px] min-[851px]:pb-[15px]"
     >
       <div className="w-full min-w-[600px] max-w-[1182px] max-[850px]:min-w-0" style={fitStyle}>
         <div className="grid w-full grid-cols-1 gap-0 overflow-visible min-[851px]:grid-cols-4 min-[851px]:gap-[15px]">
