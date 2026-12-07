@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import ImageIcon from "@/components/icons/ImageIcon"
+import RecommendedIcon from "@/components/my-portfolios/RecommendedIcon"
 import SlidersIcon from "@/components/icons/SlidersIcon"
 import PencilIcon from "@/components/icons/PencilIcon"
 import { X } from "lucide-react"
@@ -620,8 +620,8 @@ const cardShellStyle: React.CSSProperties | undefined = isPerson
                   {/* Placeholder hint: edit mode only (published shows a plain card) */}
                   {!hasImage && editable ? (
                     <div className="pointer-events-none absolute inset-0 z-[1] flex flex-col items-center justify-center gap-[5px]">
-                      <div className="flex h-[52px] w-[52px] items-center justify-center text-[#A5A5A5] [&_path]:fill-[#A5A5A5] [&_path]:stroke-[#A5A5A5]">
-                        <ImageIcon />
+                      <div className="flex h-[52px] w-[52px] items-center justify-center text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]">
+                        <RecommendedIcon label={recommended} />
                       </div>
                       <div className="flex flex-col items-center gap-[7px]">
                         <p className={`m-0 text-center font-roboto text-[12px] leading-[14px] ${secondaryTextClass}`}>Recommended:</p>

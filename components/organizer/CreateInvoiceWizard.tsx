@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import SecondaryButton from "@/components/buttons/SecondaryButton";
 import ArrowDown from "@/components/icons/ArrowDown";
@@ -211,7 +211,7 @@ export default function CreateInvoiceWizard({ open, onClose, forms = [] }: Props
 
   async function handleCreate() {
     const name = data.name.trim();
-    if (!name) return;
+    if (loading || !name) return;
 
     try {
       setLoading(true);
@@ -244,6 +244,17 @@ export default function CreateInvoiceWizard({ open, onClose, forms = [] }: Props
     }
   }
 
+  // Enter/Return runs the current step's action. Each action ignores empty input
+  function handleEnter(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.defaultPrevented) return;
+    // Buttons already click on Enter; don't fire twice
+    if ((e.target as HTMLElement).tagName === "BUTTON") return;
+    e.preventDefault();
+    if (step === 1) goToStep2(false);
+    else if (step === 2) goToStep3();
+    else void handleCreate();
+  }
+
   const titleText =
     step === 1 ? "Track Applicant Payment" : step === 2 ? "Payment Due Date" : "Invoice Form Name";
 
@@ -267,6 +278,7 @@ export default function CreateInvoiceWizard({ open, onClose, forms = [] }: Props
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-invoice-title"
+        onKeyDown={handleEnter}
         className="relative flex h-[400px] max-h-[88vh] w-[756px] max-w-full flex-col items-center justify-between overflow-hidden rounded-[15px] bg-white p-[50px] shadow-[5px_5px_25px_rgba(0,0,0,0.1)]"
       >
         {/* Close */}
@@ -388,7 +400,6 @@ export default function CreateInvoiceWizard({ open, onClose, forms = [] }: Props
               autoFocus
               value={data.name}
               onChange={(e) => update("name", e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleCreate()}
               placeholder="Form Name - Invoice"
               aria-label="Invoice form name"
               className="w-full bg-transparent text-center font-inter text-[17px] leading-[1.4] text-[#262626] outline-none placeholder:text-[#d3d3d3]"
