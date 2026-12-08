@@ -965,10 +965,12 @@ export default function EditOrganizerFormPage() {
           <div className="mx-auto flex w-full max-w-[1212px] flex-wrap items-start justify-between gap-4">
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[12px] font-inter text-[20px] leading-[140%] text-[#262626]">
-                <Link href="/my-forms" aria-label="Back to My Forms" className="hover:opacity-70">
+                <Link href={`/organizer/forms/${formId}`} aria-label="Back to applications" className="hover:opacity-70">
                   <ArrowLeft className="h-6 w-6" strokeWidth={1.5} />
                 </Link>
-                <span>{formData?.title ?? "Untitled Form"}</span>
+                <Link href={`/organizer/forms/${formId}`} className="hover:opacity-70">
+                  {formData?.title ?? "Untitled Form"}
+                </Link>
                 <span aria-hidden="true">/</span>
                 <span>Edit Form</span>
               </div>

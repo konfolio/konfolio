@@ -51,6 +51,7 @@ export default function KonfolioEmbedPage() {
         content={payload.content}
         ownerBusinessName={payload.ownerBusinessName}
         trackAnalytics={false}
+        keepCardRatio
       />
     </div>
   );

@@ -59,7 +59,7 @@ export default function OrganizerFormPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formId]);
 
-  async function updateStatus(id: string, status: AppRow["status"]) {
+  async function updateStatus(id: string, status: string) {
     setUpdatingId(id);
     setErrorMsg(null);
 
@@ -240,6 +240,7 @@ export default function OrganizerFormPage() {
       <div className="flex min-h-0 w-full flex-1 flex-col px-[3vw]">
         {selectedApp ? (
           <ApplicationDrawer
+            formId={formId}
             app={apps.find((app) => app.id === selectedApp.id) ?? selectedApp}
             fields={fields}
             allApplicants={filteredApps}

@@ -30,6 +30,8 @@ type Props = {
   previousVendsLabel?: string
   previousVends?: string[]
   onChangePreviousVends?: (vals: string[]) => void
+
+  keepCardRatio?: boolean
 }
 
 const RECOMMENDED = [
@@ -120,12 +122,12 @@ function arraysEqual(a: string[], b: string[]) {
 export default function EditPortraitImageGrid({
   editable = true,
   backgroundIsDark = false,
-
   images,
   onChangeImages,
   previousVendsLabel = "Previous Vends",
   previousVends = [],
   onChangePreviousVends,
+  keepCardRatio = false,
 }: Props) {
   const [cells, setCells] = useState<Cell[]>(() => {
     const incoming = images?.slice(0, 8)
@@ -391,7 +393,7 @@ export default function EditPortraitImageGrid({
 
       // Already at full width: stretch the cards taller to use the leftover height
       let cardHeight: number | null = null
-      if (naturalWidth > MAX_GRID_W) {
+      if (!keepCardRatio && naturalWidth > MAX_GRID_W) {
         const cardW = (MAX_GRID_W - COL_GAPS) / 4
         cardHeight = Math.round(Math.min((gridH - ROW_GAP) / 2, cardW * MAX_CARD_STRETCH))
       }
@@ -400,18 +402,21 @@ export default function EditPortraitImageGrid({
     }
 
     measure()
-    // Re-measure when the window or anything on the page (like the header) changes size
+    // Re-measure when anything above the grid (like the header) changes size
     const observer = new ResizeObserver(measure)
-    observer.observe(document.body)
+    for (let el = section.parentElement; el; el = el.parentElement) observer.observe(el)
+    document.fonts?.ready.then(measure)
+    window.addEventListener("load", measure)
     window.addEventListener("resize", measure)
     laptop.addEventListener("change", measure)
 
     return () => {
       observer.disconnect()
+      window.removeEventListener("load", measure)
       window.removeEventListener("resize", measure)
       laptop.removeEventListener("change", measure)
     }
-  }, [])
+  }, [keepCardRatio])
 
   const fitStyle: React.CSSProperties | undefined = fit ? { maxWidth: fit.width } : undefined
   const cardStyle: React.CSSProperties | undefined = fit?.cardHeight ? { height: fit.cardHeight } : undefined
@@ -470,8 +475,8 @@ export default function EditPortraitImageGrid({
                 key={cell.id ?? String(idx)}
                 style={cardStyle}
                 className={`
-                   group relative focus-within:z-[200]
-                  aspect-[274/345]
+                  group relative focus-within:z-[200]
+                  aspect-[274/345] min-h-0
                   w-full
                   overflow-visible
                   rounded-none min-[851px]:rounded-[15px]
@@ -494,7 +499,7 @@ export default function EditPortraitImageGrid({
 
                 <div
                   className={[
-                    "relative h-full w-full overflow-hidden rounded-none min-[851px]:rounded-[15px]",
+                    "absolute inset-0 overflow-hidden rounded-none min-[851px]:rounded-[15px]",
                     cardShellClass,
                   ].join(" ")}
                   style={cardShellStyle}

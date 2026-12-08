@@ -9,14 +9,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Check, ChevronUp, Copy, ExternalLink, MapPin } from "lucide-react";
+import { Check, Copy, ExternalLink, MapPin } from "lucide-react";
 import { AppRow, Field, formatTimeSubmitted } from "./ApplicationsTable";
 import type { PortfolioHeaderControls } from "./OrganizerFormHeader";
 import ApplicantsExpand from "./ApplicantsExpand";
-import PublicKonfolioView from "@/components/public/PublicKonfolioView";
 import { stripHtml } from "@/components/forms/RichText";
 import type { SocialKey } from "@/lib/socialKeys";
 import { parseEventLine } from "@/lib/previousVends";
+import StatusSelect, { useStatusOptions } from "./StatusSelect";
 
 import HomeIcon from "@/components/icons/HomeIcon";
 import ArrowDown from "@/components/icons/ArrowDown";
@@ -32,15 +32,15 @@ const SOCIAL_ICONS: {
   key: SocialKey;
   Icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { key: "website", Icon: HomeIcon },
-  { key: "instagram", Icon: InstagramIcon },
-  { key: "x", Icon: XIcon },
-  { key: "bluesky", Icon: BlueskyIcon },
-  { key: "tumblr", Icon: TumblrIcon },
-  { key: "facebook", Icon: FacebookIcon },
-  { key: "pixiv", Icon: PixivIcon },
-  { key: "shop", Icon: ShopIcon },
-];
+    { key: "website", Icon: HomeIcon },
+    { key: "instagram", Icon: InstagramIcon },
+    { key: "x", Icon: XIcon },
+    { key: "bluesky", Icon: BlueskyIcon },
+    { key: "tumblr", Icon: TumblrIcon },
+    { key: "facebook", Icon: FacebookIcon },
+    { key: "pixiv", Icon: PixivIcon },
+    { key: "shop", Icon: ShopIcon },
+  ];
 
 const OTHER_STATUS_LABELS: Record<AppRow["status"], string> = {
   accepted: "Accept",
@@ -54,12 +54,6 @@ const OTHER_STATUS_STYLES: Record<AppRow["status"], string> = {
   pending: "border-[#D3D3D3] bg-[#F7F7F7] text-[#A5A5A5]",
 };
 
-const STATUS_TEXT_STYLES: Record<AppRow["status"], string> = {
-  pending: "text-[#262626]",
-  accepted: "text-[#3B6D11]",
-  rejected: "text-[#A32D2D]",
-};
-
 type OtherApplication = {
   id: string;
   status: AppRow["status"];
@@ -71,14 +65,14 @@ const WINDOW = 2;
 
 /* ---------- fullPage-style paging ---------- */
 /** How much of the next applicant peeks in below */
-const PEEK = 48;
+const PEEK = 38;
 const GAP = 35;
 const TOP_PAD = 20;
 const DURATION = 700;
 /** fullPage.js default easing */
 const EASING = "cubic-bezier(0.645, 0.045, 0.355, 1)";
 /** Wheel events closer together than this belong to one gesture (incl. trackpad momentum) */
-const WHEEL_GESTURE_GAP = 160;
+const WHEEL_GESTURE_GAP = 200;
 const SWIPE_MIN = 50;
 
 const isTextEntry = (el: EventTarget | null) =>
@@ -108,6 +102,7 @@ function nameLines(app: AppRow) {
 }
 
 export default function ApplicationDrawer({
+  formId,
   app,
   fields,
   allApplicants,
@@ -115,6 +110,7 @@ export default function ApplicationDrawer({
   onClose,
   renderHeader,
 }: {
+  formId: string;
   app: AppRow | null;
   fields?: Field[];
   allApplicants?: AppRow[];
@@ -169,7 +165,7 @@ export default function ApplicationDrawer({
   const goTo = useCallback(
     (i: number, force = false) => {
       const next = Math.max(0, Math.min(i, feed.length - 1));
-      if (next === indexRef.current || (animating.current && !force)) return;
+      if (next === indexRef.current || (animating.current && !force)) return false;
       animating.current = true;
       window.clearTimeout(unlockTimer.current);
       unlockTimer.current = window.setTimeout(() => {
@@ -177,29 +173,49 @@ export default function ApplicationDrawer({
       }, reducedMotion ? 0 : DURATION);
       indexRef.current = next;
       setCurrentIndex(next);
+      return true;
     },
     [feed.length, reducedMotion],
   );
 
-  // Wheel / trackpad: one gesture = one applicant
+  // Wheel / trackpad: move only while the user is actively pushing (fullPage.js's method, hardened)
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
+    const speeds: number[] = [];
     let lastWheel = 0;
+    let released = true; // no move made yet in this burst
+
+    const average = (n: number) => {
+      const recent = speeds.slice(-n);
+      return recent.reduce((sum, v) => sum + v, 0) / recent.length;
+    };
 
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const dir = Math.sign(e.deltaY);
       const now = performance.now();
-      const fresh = now - lastWheel > WHEEL_GESTURE_GAP;
-      lastWheel = now;
 
-      // The details panel scrolls first; paging starts once it hits an edge
+      // A pause ends the burst
+      if (now - lastWheel > WHEEL_GESTURE_GAP) {
+        speeds.length = 0;
+        released = true;
+      }
+      lastWheel = now;
+      speeds.push(Math.abs(e.deltaY));
+      if (speeds.length > 150) speeds.shift();
+
+      // Only the active applicant's details panel scrolls first
       const details = detailsPanelOf(e.target);
-      if (details && canScrollFurther(details, dir)) return;
+      if (details?.closest("[data-active]") && canScrollFurther(details, dir)) return;
 
       e.preventDefault();
-      if (fresh) goTo(indexRef.current + dir);
+
+      const recent = average(10);
+      const older = average(70);
+      // First move: any push. Further moves in the same burst: only a clear new push, never a flat or fading tail
+      const pushing = released ? recent >= older : recent > older * 1.3 && recent > 6;
+      if (pushing && goTo(indexRef.current + dir)) released = false;
     };
 
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -219,7 +235,7 @@ export default function ApplicationDrawer({
       const dy = startY - e.changedTouches[0].clientY;
       if (Math.abs(dy) < SWIPE_MIN) return;
       const details = detailsPanelOf(e.target);
-      if (details && canScrollFurther(details, Math.sign(dy))) return;
+      if (details?.closest("[data-active]") && canScrollFurther(details, Math.sign(dy))) return;
       goTo(indexRef.current + Math.sign(dy));
     };
 
@@ -307,9 +323,6 @@ export default function ApplicationDrawer({
         ),
         navigation: (
           <div className="flex shrink-0 items-center gap-[4px] font-inter">
-            <span className="whitespace-nowrap text-[13px] text-[#A5A5A5]">
-              {activeIndex + 1} / {feed.length}
-            </span>
             <button
               type="button"
               aria-label="Previous applicant"
@@ -318,7 +331,7 @@ export default function ApplicationDrawer({
               onClick={() => goTo(activeIndex - 1, true)}
               className="grid size-[30px] place-items-center rounded-full text-[#262626] hover:bg-black/5 disabled:opacity-30"
             >
-              <ChevronUp size={18} strokeWidth={1.5} />
+              <ArrowDown className="rotate-180" />
             </button>
             <button
               type="button"
@@ -328,7 +341,7 @@ export default function ApplicationDrawer({
               onClick={() => goTo(activeIndex + 1, true)}
               className="grid size-[30px] place-items-center rounded-full text-[#262626] hover:bg-black/5 disabled:opacity-30"
             >
-              <ArrowDown className="pointer-events-none absolute right-[14px] top-1/2 -translate-y-1/2 text-[#262626]" />
+              <ArrowDown />
             </button>
           </div>
         ),
@@ -356,20 +369,21 @@ export default function ApplicationDrawer({
             return (
               <section
                 key={a.id}
+                data-active={active || undefined}
                 aria-roledescription="slide"
                 aria-label={`${i + 1} of ${feed.length}: ${nameLines(a).primaryName}`}
                 aria-hidden={!active}
                 onClick={active ? undefined : () => goTo(i, true)}
                 style={{ height: sectionH }}
-                className={`shrink-0 transition-[filter,opacity] duration-700 ${
-                  active ? "" : "cursor-pointer opacity-60 blur-[3px]"
-                }`}
+                className={`shrink-0 transition-[filter,opacity] duration-700 ${active ? "" : "cursor-pointer opacity-60 blur-[3px]"
+                  }`}
               >
                 <div
-                  className={`flex h-full w-full flex-col gap-[20px] md:flex-row md:justify-center ${active ? "" : "pointer-events-none"}`}
+                  className={`flex h-full w-full flex-col gap-[10px] md:flex-row md:justify-center ${active ? "" : "pointer-events-none"}`}
                 >
                   {mounted ? (
                     <ApplicationFeedItem
+                      formId={formId}
                       app={a}
                       fields={fields}
                       number={i + 1}
@@ -390,28 +404,36 @@ export default function ApplicationDrawer({
   );
 }
 
-/** Every portfolio preview is a 4:3 canvas, scaled to the available width */
-const PREVIEW_W = 1024;
-const PREVIEW_H = 768;
+/** Virtual viewport per template (all 4:3), scaled to fit the pane */
+const PREVIEW_SIZES: Record<string, { w: number; h: number }> = {
+  portrait: { w: 1280, h: 960 },
+  square: { w: 1024, h: 768 },
+  shared: { w: 1024, h: 768 },
+};
+const DEFAULT_PREVIEW = { w: 1024, h: 768 };
 const VEND_KEYS = ["vend_experience_1", "vend_experience_2", "vend_experience_3", "vend_experience_4"];
 
 function ApplicationPortfolio({ app }: { app: AppRow }) {
   const paneRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [scale, setScale] = useState(0);
   const [rendered, setRendered] = useState(false);
   const hasPortfolio = Boolean(app.konfolio.id && app.konfolio.content);
 
-  // The pane is exactly 4:3, so width alone sets the scale
+  const [paneW, setPaneW] = useState(0);
+  const size = PREVIEW_SIZES[app.konfolio.template ?? ""] ?? DEFAULT_PREVIEW;
+
+  // The pane is exactly 4:3, so its width alone sets the scale
   useLayoutEffect(() => {
     const pane = paneRef.current;
     if (!pane) return;
-    const fit = () => setScale(pane.clientWidth / PREVIEW_W);
+    const fit = () => setPaneW(pane.clientWidth);
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(pane);
     return () => observer.disconnect();
   }, []);
+
+  const scale = paneW / size.w;
 
   // Hand the portfolio to the preview frame once it's listening
   useEffect(() => {
@@ -438,23 +460,23 @@ function ApplicationPortfolio({ app }: { app: AppRow }) {
   }, [hasPortfolio, app.konfolio.id, app.konfolio.template, app.konfolio.content, app.applicant.businessName]);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 items-start justify-center [container-type:size] md:h-full md:flex-none md:aspect-[4/3] md:max-w-[calc(100%_-_clamp(300px,30%,380px)_-_20px)]">
+    <div className="flex min-h-0 min-w-0 flex-1 items-start justify-center [container-type:size] md:h-full md:flex-none md:aspect-[4.1/3] md:max-w-[calc(100%_-_clamp(300px,30%,380px)_-_20px)]">
       <div
         ref={paneRef}
-        className="relative aspect-[4/3] w-[min(100cqw,calc(100cqh*4/3))] overflow-hidden rounded-[15px] bg-[#F7F7F7] shadow-[5px_5px_25px_-8px_rgba(0,0,0,0.05)]"
+        className="relative aspect-[4/3] w-[min(100cqw,calc(100cqh*4/3))] overflow-hidden rounded-[15px] bg-[#F7F7F7] shadow-[5px_5px_25px_rgba(0,0,0,0.05)]"
       >
         <div
           className="absolute left-0 top-0 overflow-hidden"
           style={{
-            width: PREVIEW_W,
-            height: PREVIEW_H,
+            width: size.w,
+            height: size.h,
             transform: `scale(${scale})`,
             transformOrigin: "0 0",
             visibility: scale ? "visible" : "hidden",
           }}
         >
           {hasPortfolio ? (
-            // Own 1024×768 viewport, so every template uses its desktop layout
+            // Own virtual viewport (per template), so every template uses its desktop layout
             <iframe
               ref={iframeRef}
               src="/embed/konfolio"
@@ -462,9 +484,8 @@ function ApplicationPortfolio({ app }: { app: AppRow }) {
               tabIndex={-1}
               aria-hidden="true"
               scrolling="no"
-              className={`pointer-events-none block h-full w-full border-0 transition-opacity duration-300 ${
-                rendered ? "opacity-100" : "opacity-0"
-              }`}
+              className={`pointer-events-none block h-full w-full border-0 transition-opacity duration-300 ${rendered ? "opacity-100" : "opacity-0"
+                }`}
             />
           ) : (
             <ExternalPortfolioCard app={app} />
@@ -579,11 +600,13 @@ function DetailSection({ label, children }: { label: string; children: ReactNode
 }
 
 function ApplicationFeedItem({
+  formId,
   app,
   fields,
   number,
   onUpdate,
 }: {
+  formId: string;
   app: AppRow;
   fields?: Field[];
   number: number;
@@ -593,6 +616,7 @@ function ApplicationFeedItem({
   const [notes, setNotes] = useState(app.organizerNotes ?? "");
   const [copied, setCopied] = useState(false);
   const [otherApplications, setOtherApplications] = useState<OtherApplication[]>([]);
+  const [statusOptions, saveStatusOptions] = useStatusOptions(formId);
 
   useEffect(() => {
     if (!app.applicant?.id) return;
@@ -737,21 +761,12 @@ function ApplicationFeedItem({
           </DetailSection>
 
           <DetailSection label="Status">
-            <div className="relative w-[150px]">
-              <select
-                value={status}
-                onChange={(e) => handleStatusChange(e.target.value as AppRow["status"])}
-                aria-label="Status"
-                className={`h-[26px] w-full cursor-pointer appearance-none rounded-full bg-[#EDEDED] pl-[15px] pr-[34px] text-[15px] outline-none ${
-                  STATUS_TEXT_STYLES[status] ?? STATUS_TEXT_STYLES.pending
-                }`}
-              >
-                <option value="pending">Pending</option>
-                <option value="accepted">Accepted</option>
-                <option value="rejected">Rejected</option>
-              </select>
-              <ArrowDown className="pointer-events-none absolute right-[14px] top-1/2 -translate-y-1/2 text-[#262626]" />
-            </div>
+            <StatusSelect
+              value={status}
+              options={statusOptions}
+              onSaveOptions={saveStatusOptions}
+              onChange={handleStatusChange}
+            />
           </DetailSection>
 
           {app.tagUsage && app.tagUsage.length > 0 && (
@@ -778,9 +793,8 @@ function ApplicationFeedItem({
                       {a.formTitle ?? "Untitled Form"}
                     </span>
                     <span
-                      className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${
-                        OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending
-                      }`}
+                      className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending
+                        }`}
                     >
                       {OTHER_STATUS_LABELS[a.status] ?? a.status}
                     </span>

@@ -21,9 +21,10 @@ import {
   StickyNote,
   Trash2,
 } from "lucide-react";
-import ArrowDown from "@/components/icons/ArrowDown";
 import ThreeDotsIcon from "@/components/icons/ThreeDotsIcon";
 import PlusIcon from "@/components/icons/PlusIcon";
+
+import StatusSelect, { useStatusOptions } from "./StatusSelect";
 
 export type Field = {
   id: string;
@@ -40,11 +41,11 @@ export type Order = "time_submitted" | "alphabetical";
 
 export type AppRow = {
   id: string;
-  status: "pending" | "accepted" | "rejected";
   createdAt: string;
   answers: Record<string, any>;
   organizerNotes?: string;
   tagUsage?: { tag: string; percentage: number }[];
+  status: string;
 
   applicant: {
     id: string;
@@ -92,6 +93,30 @@ const HIGHLIGHT_COLORS: { key: string; label: string; swatch: string; tint: stri
   { key: "blue", label: "Blue", swatch: "#A9C7EE", tint: "#EBF2FC" },
   { key: "purple", label: "Purple", swatch: "#D2B6EA", tint: "#F6EFFB" },
 ];
+
+const cellText = "line-clamp-3 break-words leading-[18px]";
+/** Empty answers ("—") in grey, real answers in black */
+const cellClass = (value: string) =>
+  `${cellText} ${value === "—" ? "text-[#a5a5a5]" : "text-[#262626]"}`;
+const thHover =
+  "hover:rounded-[5px] hover:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] has-[[role=separator]:hover]:!rounded-none has-[[role=separator]:hover]:![background-image:none]";
+
+/** Built-in columns, in order, with their default widths */
+const FIXED_COLUMNS = [
+  { id: "num", width: 56 },
+  { id: "time", width: 210 },
+  { id: "notes", width: 220 },
+  { id: "status", width: 180 },
+  { id: "first", width: 140 },
+  { id: "last", width: 140 },
+  { id: "preferred", width: 170 },
+  { id: "business", width: 200 },
+  { id: "email", width: 260 },
+  { id: "location", width: 200 },
+  { id: "konfolio", width: 140 },
+] as const;
+const ACTIONS_COL_W = 44;
+const MIN_COL_W = 80;
 
 function uid() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -143,7 +168,7 @@ export default function ApplicationsTable({
   loading: boolean;
   errorMsg: string | null;
   updatingId: string | null;
-  onStatusChange: (id: string, status: AppRow["status"]) => void;
+  onStatusChange: (id: string, status: string) => void;
   onSelectApplicant: (app: AppRow) => void;
   onDelete: (id: string) => void;
 }) {
@@ -155,6 +180,7 @@ export default function ApplicationsTable({
   const columnsHydrated = useRef(false);
   const columnsStorageKey = `konfolio_app_columns_${formId}`;
   const valuesStorageKey = `konfolio_app_column_values_${formId}`;
+  const [statusOptions, saveStatusOptions] = useStatusOptions(formId);
 
   useEffect(() => {
     if (columnsHydrated.current || !formId) return;
@@ -298,6 +324,101 @@ export default function ApplicationsTable({
     if (val === null || val === undefined || val === "") return "—";
     return String(val);
   }
+
+  // ---- Column widths (drag to resize) ----
+  const [colWidths, setColWidths] = useState<Record<string, number>>({});
+  const [resizing, setResizing] = useState(false);
+  const widthsHydrated = useRef(false);
+  const widthsStorageKey = `konfolio_app_col_widths_${formId}`;
+
+  useEffect(() => {
+    if (widthsHydrated.current || !formId) return;
+    widthsHydrated.current = true;
+    try {
+      const raw = localStorage.getItem(widthsStorageKey);
+      // localStorage only exists after mount
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (raw) setColWidths(JSON.parse(raw));
+    } catch {
+      // ignore malformed local storage
+    }
+  }, [formId, widthsStorageKey]);
+
+  useEffect(() => {
+    if (!widthsHydrated.current) return;
+    try {
+      localStorage.setItem(widthsStorageKey, JSON.stringify(colWidths));
+    } catch {
+      // ignore storage errors
+    }
+  }, [colWidths, widthsStorageKey]);
+
+  const defaultWidth = (id: string) => {
+    const fixed = FIXED_COLUMNS.find((c) => c.id === id);
+    if (fixed) return fixed.width;
+    const custom = columns.find((c) => c.id === id);
+    if (custom?.hidden) return 36;
+    if (custom?.kind === "divider") return 24;
+    return 200;
+  };
+
+  const widthOf = (id: string) => {
+    const custom = columns.find((c) => c.id === id);
+    // Hidden columns and dividers keep their fixed size
+    if (custom?.hidden || custom?.kind === "divider") return defaultWidth(id);
+    return colWidths[id] ?? defaultWidth(id);
+  };
+
+  function startResize(id: string, e: React.PointerEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startW = widthOf(id);
+    setResizing(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(MIN_COL_W, Math.round(startW + ev.clientX - startX));
+      setColWidths((prev) => (prev[id] === next ? prev : { ...prev, [id]: next }));
+    };
+    const onUp = () => {
+      setResizing(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  }
+
+  function resetWidth(id: string) {
+    setColWidths((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
+  const resizeHandle = (id: string) => (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize column"
+      title="Drag to resize · double-click to reset"
+      onPointerDown={(e) => startResize(id, e)}
+      onDoubleClick={() => resetWidth(id)}
+      onClick={(e) => e.stopPropagation()}
+      className="absolute right-0 top-[8px] bottom-[8px] z-10 w-[8px] cursor-col-resize after:absolute after:inset-y-0 after:right-[3px] after:w-px after:bg-transparent after:content-[''] hover:after:bg-[#A5A5A5]"
+    />
+  );
+
+  const tableWidth =
+    FIXED_COLUMNS.reduce((sum, c) => sum + widthOf(c.id), 0) +
+    columns.reduce((sum, c) => sum + widthOf(c.id), 0) +
+    ACTIONS_COL_W;
 
   // ✅ Find the real answer keys for email/location based on your form definition
   const emailKey = useMemo(
@@ -605,38 +726,25 @@ export default function ApplicationsTable({
 
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[15px] bg-white shadow-[2px_4px_25px_rgba(165,165,165,0.2)]">
           <div className="min-h-0 flex-1 overflow-auto">
-            {/* wider so horizontal scroll works like your screenshot */}
-            <table className="w-full min-w-[1500px] table-fixed text-[15px]">
+            <table
+              className={`table-fixed border-separate border-spacing-0 text-[14px] ${
+                resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
+              }`}
+              style={{ width: tableWidth }}
+            >
               <colgroup>
-                <col style={{ width: "56px" }} />
-                <col style={{ width: "210px" }} />
-                <col style={{ width: "220px" }} />
-                <col style={{ width: "180px" }} />
-                <col style={{ width: "140px" }} />
-                <col style={{ width: "140px" }} />
-                <col style={{ width: "170px" }} />
-                <col style={{ width: "200px" }} />
-                <col style={{ width: "260px" }} />
-                <col style={{ width: "200px" }} />
-                <col style={{ width: "140px" }} />
-                {columns.map((c) => (
-                  <col
-                    key={c.id}
-                    style={{
-                      width: c.hidden
-                        ? "36px"
-                        : c.kind === "divider"
-                          ? "24px"
-                          : "200px",
-                    }}
-                  />
+                {FIXED_COLUMNS.map((c) => (
+                  <col key={c.id} style={{ width: widthOf(c.id) }} />
                 ))}
-                <col style={{ width: "44px" }} />
+                {columns.map((c) => (
+                  <col key={c.id} style={{ width: widthOf(c.id) }} />
+                ))}
+                <col style={{ width: ACTIONS_COL_W }} />
               </colgroup>
 
               <thead className="sticky top-0 z-20 whitespace-nowrap">
                 <tr className="bg-[#F7F7F7] text-[#262626]">
-                  <th className="sticky left-0 z-30 bg-[#F7F7F7] px-4 h-[46px] font-normal text-[#A5A5A5] text-left">
+                  <th className={`sticky left-0 z-30 bg-[#F7F7F7] px-2 h-[46px] font-normal text-[#A5A5A5] text-left ${thHover}`}>
                     <div className="flex items-center gap-[6px]">
                       <span>#</span>
                       {hiddenRowCount > 0 && (
@@ -660,34 +768,62 @@ export default function ApplicationsTable({
                       )}
                     </div>
                   </th>
-                  <th className="h-[46px] px-4 text-left font-normal">Time Submitted</th>
-                  <th className="h-[46px] px-4 text-left font-normal">Notes</th>
-                  <th className="h-[46px] px-4 text-left font-normal">Status</th>
-                  <th className="h-[46px] px-4 text-left font-normal">First</th>
-                  <th className="h-[46px] px-4 text-left font-normal">Last</th>
-                  <th className="h-[46px] px-4 text-left font-normal">Preferred</th>
-                  <th className="h-[46px] px-4 text-left font-normal">Business</th>
-                  <th className="h-[46px] px-4 text-left font-normal">
-                    <div className="flex items-center gap-[6px]">
-                      <span>Email</span>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">Time Submitted</span>
+                    {resizeHandle("time")}
+                  </th>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">Notes</span>
+                    {resizeHandle("notes")}
+                  </th>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">Status</span>
+                    {resizeHandle("status")}
+                  </th>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">First</span>
+                    {resizeHandle("first")}
+                  </th>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">Last</span>
+                    {resizeHandle("last")}
+                  </th>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">Preferred</span>
+                    {resizeHandle("preferred")}
+                  </th>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">Business</span>
+                    {resizeHandle("business")}
+                  </th>
+                  <th className={`group/th relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <div className="flex min-w-0 items-center gap-[6px]">
+                      <span className="truncate">Email</span>
                       <button
                         type="button"
                         onClick={copyEmails}
                         aria-label="Copy emails of visible rows"
                         title="Copy emails of visible rows"
-                        className="shrink-0 rounded-md p-1 text-black/40 hover:bg-zinc-100 hover:text-zinc-700"
+                        className="shrink-0 rounded-md p-1 text-black/40 opacity-0 transition-opacity hover:bg-zinc-100 hover:text-zinc-700 focus-visible:opacity-100 group-hover/th:opacity-100"
                       >
                         <Copy size={13} />
                       </button>
                     </div>
+                    {resizeHandle("email")}
                   </th>
-                  <th className="h-[46px] px-4 text-left font-normal">Location</th>
-                  <th className="h-[46px] px-4 text-left font-normal">Konfolio</th>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">Location</span>
+                    {resizeHandle("location")}
+                  </th>
+                  <th className={`relative h-[46px] px-2 text-left font-normal ${thHover}`}>
+                    <span className="block truncate">Konfolio</span>
+                    {resizeHandle("konfolio")}
+                  </th>
 
                   {columns.map((c, colIndex) => {
                     if (c.hidden) {
                       return (
-                        <th key={c.id} className="px-0 py-2.5 text-center">
+                        <th key={c.id} className={`px-0 py-2.5 text-center ${thHover}`}>
                           <button
                             type="button"
                             aria-label={`Show column ${c.label || "divider"}`}
@@ -703,8 +839,8 @@ export default function ApplicationsTable({
                     return (
                       <th
                         key={c.id}
-                        className={`relative h-[46px] text-left font-normal ${
-                          c.kind === "divider" ? "group px-0" : "px-4"
+                        className={`group/th relative h-[46px] text-left font-normal ${thHover} ${
+                          c.kind === "divider" ? "group px-0" : "px-2"
                         }`}
                       >
                         {c.kind === "divider" ? (
@@ -739,26 +875,28 @@ export default function ApplicationsTable({
                             className="w-full rounded-md border border-zinc-300 px-1.5 py-0.5 text-[13px] font-medium text-zinc-800 outline-none"
                           />
                         ) : (
-                          <div className="flex items-center justify-between gap-[8px]">
-                            <span className="flex min-w-0 items-center gap-[6px]">
+                          <>
+                            <div
+                              className={`flex min-w-0 items-center gap-[6px] ${
+                                columnMenuOpenId === c.id ? "pr-[26px]" : "group-hover/th:pr-[26px]"
+                              }`}
+                            >
                               <span className="truncate" title={c.label}>{c.label}</span>
                               {c.locked && (
-                                <Lock
-                                  size={12}
-                                  aria-label="Locked"
-                                  className="shrink-0 text-black/40"
-                                />
+                                <Lock size={12} aria-label="Locked" className="shrink-0 text-black/40" />
                               )}
-                            </span>
+                            </div>
                             <button
                               type="button"
                               aria-label={`${c.label} column options`}
                               onClick={() => setColumnMenuOpenId((prev) => (prev === c.id ? null : c.id))}
-                              className="flex shrink-0 items-center hover:opacity-70"
+                              className={`absolute right-[12px] top-1/2 flex -translate-y-1/2 items-center rounded-full p-[2px] transition-opacity hover:bg-black/5 focus-visible:opacity-100 ${
+                                columnMenuOpenId === c.id ? "opacity-100" : "opacity-0 group-hover/th:opacity-100"
+                              }`}
                             >
                               <ThreeDotsIcon className="h-[18px] w-[18px]" />
                             </button>
-                          </div>
+                          </>
                         )}
 
                         {columnMenuOpenId === c.id && (
@@ -874,11 +1012,13 @@ export default function ApplicationsTable({
                             </button>
                           </div>
                         )}
+
+                        {c.kind !== "divider" && resizeHandle(c.id)}
                       </th>
                     );
                   })}
 
-                  <th className="sticky right-0 z-30 bg-[#F7F7F7] px-2 py-2.5 text-center">
+                  <th className={`sticky right-0 z-30 bg-[#F7F7F7] px-2 py-2.5 text-center ${thHover}`}>
                     <button
                       className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-[#262626] hover:bg-black/5"
                       aria-label="Add column"
@@ -977,7 +1117,7 @@ export default function ApplicationsTable({
                   <tr>
                     <td
                       colSpan={totalColumnCount}
-                      className="px-4 py-10 text-black/40"
+                      className="px-2 py-10 text-black/40"
                     >
                       Loading…
                     </td>
@@ -988,7 +1128,7 @@ export default function ApplicationsTable({
                   <tr>
                     <td
                       colSpan={totalColumnCount}
-                      className="px-4 py-10 text-black/40"
+                      className="px-2 py-10 text-black/40"
                     >
                       No applications yet.
                     </td>
@@ -1053,11 +1193,9 @@ const preferred = formatAnswer(preferredValue);
                       key={a.id}
                       onClick={() => onSelectApplicant(a)}
                       style={highlight ? { backgroundColor: highlight.tint } : undefined}
-                      className={`h-[70px] cursor-pointer ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:bg-[#EFEFEF] ${
-                        isHidden ? "opacity-50" : ""
-                      }`}
+                      className={`group/row cursor-pointer ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${isHidden ? "opacity-50" : ""}`}
                     >
-                      <td className="sticky left-0 z-10 bg-inherit px-4 py-2.5 text-black/40">
+                      <td className="sticky left-0 z-10 bg-inherit px-2 py-2.5 text-black/40 group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))]">
                         <span className="flex items-center gap-[6px]">
                           {idx + 1}
                           {isHidden && (
@@ -1066,46 +1204,35 @@ const preferred = formatAnswer(preferredValue);
                         </span>
                       </td>
 
-                      <td className="px-4 py-2.5 text-black/40 whitespace-nowrap">
+                      <td className="px-2 py-2.5 text-black/40 whitespace-nowrap">
                         {formatTimeSubmitted(a.createdAt)}
                       </td>
 
-                      <td className="px-4 py-2.5 text-black/40 truncate">
-                        {notes}
+                      <td className="px-2 py-2.5">
+                        <div className={cellClass(notes)}>{notes}</div>
                       </td>
+
+                      <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <StatusSelect
+                          value={a.status}
+                          options={statusOptions}
+                          onSaveOptions={saveStatusOptions}
+                          onChange={(s) => onStatusChange(a.id, s)}
+                          disabled={updatingId === a.id}
+                          ariaLabel={`Status for row ${idx + 1}`}
+                          className="w-[150px] text-[14px]"
+                        />
+                      </td>
+
+                      <td className="px-2 py-2.5"><div className={cellClass(first)}>{first}</div></td>
+                      <td className="px-2 py-2.5"><div className={cellClass(last)}>{last}</div></td>
+                      <td className="px-2 py-2.5"><div className={cellClass(preferred)}>{preferred}</div></td>
+                      <td className="px-2 py-2.5"><div className={cellClass(business)}>{business}</div></td>
+                      <td className="px-2 py-2.5"><div className={cellClass(String(appEmail))}>{String(appEmail)}</div></td>
+                      <td className="px-2 py-2.5"><div className={cellClass(String(appLocation))}>{String(appLocation)}</div></td>
 
                       <td
-                        className="px-4 py-2.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="relative w-[150px]">
-                          <select
-                            value={a.status}
-                            disabled={updatingId === a.id}
-                            onChange={(e) => onStatusChange(a.id, e.target.value as AppRow["status"])}
-                            aria-label={`Status for row ${idx + 1}`}
-                            className="h-[26px] w-full cursor-pointer appearance-none rounded-full bg-[#EDEDED] pl-[15px] pr-[34px] text-[15px] text-[#262626] outline-none disabled:opacity-60"
-                          >
-                            <option value="pending">Pending</option>
-                            <option value="accepted">Accepted</option>
-                            <option value="rejected">Rejected</option>
-                          </select>
-                          <ArrowDown className="pointer-events-none absolute right-[14px] top-1/2 -translate-y-1/2 text-[#262626]" />
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-2.5">{first}</td>
-                      <td className="px-4 py-2.5">{last}</td>
-                      <td className="px-4 py-2.5">{preferred}</td>
-                      <td className="px-4 py-2.5">{business}</td>
-
-                      <td className="px-4 py-2.5 truncate">{String(appEmail)}</td>
-                      <td className="px-4 py-2.5 truncate">
-                        {String(appLocation)}
-                      </td>
-
-                      <td
-                        className="px-4 py-2.5"
+                        className="px-2 py-2.5"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {publicKonfolioHref ? (
@@ -1146,15 +1273,17 @@ const preferred = formatAnswer(preferredValue);
                       ) : (
                         <td
                           key={c.id}
-                          className="px-4 py-2.5 truncate"
+                          className="px-2 py-2.5"
                           onClick={
                             c.kind === "notes" || c.kind === "dropdown"
                               ? (e) => e.stopPropagation()
                               : undefined
                           }
                         >
-                          {c.kind === "field" &&
-                            formatAnswer(a.answers?.[c.fieldKey as string])}
+                          {c.kind === "field" && (() => {
+                            const value = formatAnswer(a.answers?.[c.fieldKey as string]);
+                            return <div className={cellClass(value)}>{value}</div>;
+                          })()}
 
                           {c.kind === "notes" && (
                             <input
@@ -1194,7 +1323,7 @@ const preferred = formatAnswer(preferredValue);
                       ))}
 
                       <td
-                        className={`sticky right-0 bg-inherit px-2 py-2.5 text-right ${
+                        className={`sticky right-0 bg-inherit px-2 py-2.5 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${
                           rowMenuOpenId === a.id ? "z-30" : "z-10"
                         }`}
                         onClick={(e) => e.stopPropagation()}

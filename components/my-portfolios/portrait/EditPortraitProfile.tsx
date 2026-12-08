@@ -503,6 +503,15 @@ export default function EditPortraitProfile({
     return () => observer.disconnect()
   }, [editable])
 
+  useLayoutEffect(() => {
+    const el = locationMeasureRef.current
+    if (!el) return
+    const measure = () =>
+      setLocationPxWidth(Math.min(238, Math.max(90, Math.ceil(el.offsetWidth) + 2)))
+    measure()
+    document.fonts?.ready.then(measure)
+  }, [localLocation])
+
   const activeLinks = useMemo(() => getActiveLinkUrls(linksValue), [linksValue])
 
 
@@ -515,9 +524,8 @@ export default function EditPortraitProfile({
     .slice(0, 8)
 
   const headerPad = editable ? "py-5 min-[701px]:pb-[18px] min-[1400px]:pb-[10px]" : "py-[16px]"
-  const desktopHeaderClass = `relative hidden w-full items-center justify-center overflow-visible ${headerPad} ${
-    mobileCollapsed ? "min-[901px]:flex" : "min-[701px]:flex"
-  }`
+  const desktopHeaderClass = `relative hidden w-full items-center justify-center overflow-visible ${headerPad} ${mobileCollapsed ? "min-[901px]:flex" : "min-[701px]:flex"
+    }`
 
   return (
     <>
@@ -853,7 +861,6 @@ export default function EditPortraitProfile({
       <header className={desktopHeaderClass} style={{ backgroundColor: localBanner }}>
         {editable ? (
           <div className="absolute left-[8px] top-1/2 -translate-y-1/2 z-[20] hidden min-[1300px]:block min-[1200px]:left-[28px]">
-
             <button
               type="button"
               aria-label="Back"
@@ -870,9 +877,8 @@ export default function EditPortraitProfile({
         ) : null}
 
         <div
-          className={`w-full max-w-[1182px] flex items-start gap-[20px] px-[24px] min-[1200px]:px-0 ${
-            editable ? "min-h-[102px]" : ""
-          }`}
+          className={`w-full max-w-[1182px] flex gap-[20px] px-[24px] min-[1200px]:px-0 ${editable ? "min-h-[102px] items-start" : "items-center"
+            }`}
         >
           <div
             className={[
@@ -916,12 +922,11 @@ export default function EditPortraitProfile({
             )}
           </div>
 
-          <div className="min-w-0 flex-1 flex items-start gap-[10px]">
+          <div className={`min-w-0 flex-1 flex gap-[10px] ${editable ? "items-start" : "items-center"}`}>
             <div
               ref={textColRef}
-              className={`min-w-0 flex-1 flex flex-col items-start ${
-                editable ? "min-h-[100px] gap-[15px]" : "gap-[10px]"
-              }`}
+              className={`min-w-0 flex-1 flex flex-col items-start ${editable ? "min-h-[100px] gap-[15px]" : "gap-[10px]"
+                }`}
             >
               <div className="w-full h-[21px] flex items-center gap-[10px] pt-[5px]">
                 <PortfolioField label="business name" editable={editable} isDark={bannerIsDark} indicatorPlacement="inline"><input
@@ -1024,8 +1029,8 @@ export default function EditPortraitProfile({
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-col items-end gap-[5px]">
-              <div className="flex h-[36px] w-[205px] items-center justify-end gap-[16px] sm:gap-[30px]">
+            <div className={`flex shrink-0 flex-col items-end ${editable ? "gap-[5px]" : "self-stretch justify-between"}`}>
+              <div className={`flex w-[205px] items-center justify-end gap-[16px] sm:gap-[30px] ${editable ? "h-[36px]" : ""}`}>
                 {editable ? (
                   <div
                     ref={colorButtonsWrapRef}
@@ -1075,7 +1080,7 @@ export default function EditPortraitProfile({
                     ) : null}
                   </div>
                 ) : (
-                  <div className="w-[98px] h-[36px] flex items-center justify-end">
+                  <div className="w-[98px] flex items-center justify-end">
                     <KonfolioLogoInline color={bannerPrimaryColor} />
                   </div>
                 )}
@@ -1101,7 +1106,7 @@ export default function EditPortraitProfile({
                 ) : null}
               </div>
 
-              <div className="min-h-[54px] flex flex-col items-end justify-center gap-[2px] pt-[4px]">
+              <div className={`flex flex-col items-end justify-center gap-[2px] ${editable ? "min-h-[54px] gap-[2px] pt-[4px]" : ""}`}>
                 <PortfolioField label="your name" editable={editable} isDark={bannerIsDark} indicatorPlacement="trailing"><input
                   value={localName}
                   placeholder={NAME_PLACEHOLDER}
@@ -1128,7 +1133,7 @@ export default function EditPortraitProfile({
                     ref={locationMeasureRef}
                     className="absolute -left-[9999px] top-0 whitespace-pre font-inter font-normal text-[15px] leading-[18px]"
                   >
-                    {localLocation}
+                    {localLocation || LOCATION_PLACEHOLDER}
                   </span>
 
                   <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation} indicatorPlacement="trailing"><div className="flex items-center justify-end w-full">
