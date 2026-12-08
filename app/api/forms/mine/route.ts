@@ -52,6 +52,7 @@ export async function GET(req: Request) {
         event_address,
         cover_image_url,
         application_limit,
+        application_deadline,
         fields,
         published_at,
         is_open,
@@ -171,6 +172,7 @@ export async function GET(req: Request) {
 
           cover_image_url: form.cover_image_url || null,
           application_limit: form.application_limit ?? null,
+          application_deadline: form.application_deadline ?? null,
           fields: form.fields || [],
 
           published_at: form.published_at || null,

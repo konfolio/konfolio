@@ -1,8 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const MAX_APPLICATIONS = 250;
+
+function formatLocalDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
 
 type Props = {
   formTitle: string;
@@ -24,11 +32,136 @@ export default function SetLimitModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [loading, setLoading] = useState(true);
+  const [limitsLoaded, setLimitsLoaded] = useState(false);
+  const [originalDeadline, setOriginalDeadline] = useState<string | null>(null);
+  const [originalDate, setOriginalDate] = useState("");
+
+  // Load previously saved limits
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadLimits = async () => {
+      setLoading(true);
+      setLimitsLoaded(false);
+      setError(null);
+
+      try {
+        const res = await fetch(`/api/forms/${formId}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          throw new Error("Failed to load existing limits.");
+        }
+
+        const { form } = await res.json();
+
+        if (!form || !("application_deadline" in form)) {
+          throw new Error(
+            "Application deadline is missing from the form API."
+          );
+        }
+
+        if (controller.signal.aborted) return;
+
+        setReceivingEnabled(
+          form.application_limit != null &&
+          form.application_limit > 0
+        );
+
+        setReceivingLimit(
+          form.application_limit != null
+            ? String(form.application_limit)
+            : ""
+        );
+
+        setTimeLimitEnabled(Boolean(form.application_deadline));
+        setOriginalDeadline(form.application_deadline ?? null);
+
+        const date = form.application_deadline
+          ? formatLocalDate(
+              new Date(
+                new Date(form.application_deadline).getTime() - 1
+              )
+            )
+          : "";
+
+        setTimeLimit(date);
+        setOriginalDate(date);
+        setLimitsLoaded(true);
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load existing limits."
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadLimits();
+
+    return () => controller.abort();
+  }, [formId]);
+
   const handleSave = async () => {
-    setSaving(true);
+    if (loading || !limitsLoaded || saving) return;
+
     setError(null);
 
+    if (timeLimitEnabled && !timeLimit) {
+      setError("Please select a time limit date.");
+      return;
+    }
+
+    if (
+      receivingEnabled &&
+      (
+        receivingLimit === "" ||
+        !Number.isInteger(Number(receivingLimit)) ||
+        Number(receivingLimit) < 1 ||
+        Number(receivingLimit) > MAX_APPLICATIONS
+      )
+    ) {
+      setError(
+        `Please enter an application limit between 1 and ${MAX_APPLICATIONS}.`
+      );
+      return;
+    }
+
+    setSaving(true);
+
     try {
+      let applicationDeadline: string | null = null;
+
+      if (timeLimitEnabled && timeLimit) {
+        // Preserve the existing deadline if the date has not changed.
+        if (originalDeadline && timeLimit === originalDate) {
+          applicationDeadline = originalDeadline;
+        } else {
+          const [year, month, day] = timeLimit.split("-").map(Number);
+
+          // Close at midnight after the selected date,
+          // using the organizer's local timezone.
+          applicationDeadline = new Date(
+            year,
+            month - 1,
+            day + 1,
+            0,
+            0,
+            0,
+            0
+          ).toISOString();
+        }
+      }
+
       const res = await fetch(`/api/forms/${formId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -37,10 +170,7 @@ export default function SetLimitModal({
             receivingEnabled && receivingLimit !== ""
               ? Number(receivingLimit)
               : null,
-          is_open:
-            timeLimitEnabled && timeLimit
-              ? new Date(timeLimit) > new Date()
-              : true,
+          application_deadline: applicationDeadline,
         }),
       });
 
@@ -62,7 +192,7 @@ export default function SetLimitModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-white/40 backdrop-blur-[2px]"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
       <div className="relative w-full max-w-[680px] rounded-[16px] bg-white px-[48px] py-[48px] shadow-xl">
@@ -70,6 +200,7 @@ export default function SetLimitModal({
           type="button"
           aria-label="Close"
           onClick={onClose}
+          disabled={saving}
           className="absolute top-[20px] right-[24px] text-[#A5A5A5] hover:text-[#262626]"
         >
           <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
@@ -104,6 +235,7 @@ export default function SetLimitModal({
               <input
                 type="checkbox"
                 checked={receivingEnabled}
+                disabled={loading || !limitsLoaded || saving}
                 onChange={(e) => setReceivingEnabled(e.currentTarget.checked)}
                 className="peer sr-only"
               />
@@ -127,6 +259,7 @@ export default function SetLimitModal({
                   </svg>
                 )}
               </span>
+
               <span className="text-[14px] text-[#262626]">
                 Receiving Limit
               </span>
@@ -136,14 +269,20 @@ export default function SetLimitModal({
               <div className="flex w-[56px] shrink-0 items-center justify-center border-r border-[#E9E9E9] text-[14px] text-[#C0BDB4]">
                 {receivingLimit || "0"}
               </div>
+
               <input
                 type="number"
-                min={0}
+                min={1}
                 max={MAX_APPLICATIONS}
                 step={1}
                 aria-label="Maximum applications"
                 placeholder="Maximum Applications"
-                disabled={!receivingEnabled}
+                disabled={
+                  !receivingEnabled ||
+                  loading ||
+                  !limitsLoaded ||
+                  saving
+                }
                 value={receivingLimit}
                 onChange={(e) => {
                   const value = e.currentTarget.valueAsNumber;
@@ -155,8 +294,9 @@ export default function SetLimitModal({
 
                   const limit = Math.min(
                     MAX_APPLICATIONS,
-                    Math.max(0, Math.trunc(value)),
+                    Math.max(1, Math.trunc(value))
                   );
+
                   setReceivingLimit(String(limit));
                 }}
                 className="min-w-0 flex-1 px-[14px] text-[14px] text-[#262626] outline-none placeholder:text-[#C0BDB4] disabled:opacity-40"
@@ -170,9 +310,11 @@ export default function SetLimitModal({
               <input
                 type="checkbox"
                 checked={timeLimitEnabled}
+                disabled={loading || !limitsLoaded || saving}
                 onChange={(e) => setTimeLimitEnabled(e.currentTarget.checked)}
                 className="peer sr-only"
               />
+
               <span
                 aria-hidden="true"
                 className={`flex h-[20px] w-[20px] items-center justify-center rounded-[4px] border peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2 ${
@@ -193,14 +335,22 @@ export default function SetLimitModal({
                   </svg>
                 )}
               </span>
-              <span className="text-[14px] text-[#262626]">Time Limit</span>
+
+              <span className="text-[14px] text-[#262626]">
+                Time Limit
+              </span>
             </label>
 
             <div className="relative">
               <input
                 type="date"
                 aria-label="Time limit date"
-                disabled={!timeLimitEnabled}
+                disabled={
+                  !timeLimitEnabled ||
+                  loading ||
+                  !limitsLoaded ||
+                  saving
+                }
                 value={timeLimit}
                 onChange={(e) => setTimeLimit(e.currentTarget.value)}
                 className="h-[48px] w-full rounded-[10px] border border-[#E9E9E9] bg-white px-[14px] pr-[40px] text-[14px] text-[#262626] outline-none disabled:opacity-40"
@@ -210,17 +360,19 @@ export default function SetLimitModal({
         </div>
 
         {error && (
-          <p className="mt-[16px] text-[13px] text-rose-500">{error}</p>
+          <p className="mt-[16px] text-[13px] text-rose-500">
+            {error}
+          </p>
         )}
 
         <div className="mt-[32px] flex justify-end">
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || loading || !limitsLoaded}
             className="h-[44px] rounded-full bg-[#262626] px-[32px] text-[14px] text-white hover:opacity-80 disabled:opacity-50"
           >
-            {saving ? "Saving..." : "Save"}
+            {loading ? "Loading..." : saving ? "Saving..." : "Save"}
           </button>
         </div>
       </div>

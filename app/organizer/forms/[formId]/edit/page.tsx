@@ -393,6 +393,7 @@ export default function EditOrganizerFormPage() {
   const [publicUrl, setPublicUrl] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [formData, setFormData] = useState<any>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [fields, setFields] = useState<Field[]>(DEFAULT_FIELDS);
   const [saving, setSaving] = useState(false);
 
@@ -473,6 +474,79 @@ export default function EditOrganizerFormPage() {
     };
     fetchForm();
   }, [formId]);
+
+  // Use the saved deadline to derive the display status without
+  // overwriting the form's actual published/manual status.
+  const applicationDeadline = formData?.application_deadline;
+  const storedStatus = formData?.status ?? "draft";
+
+  useEffect(() => {
+    if (storedStatus !== "receiving" || !applicationDeadline) return;
+
+    const deadline = Date.parse(applicationDeadline);
+    if (!Number.isFinite(deadline)) return;
+
+    let timer: number | undefined;
+
+    function refreshClock() {
+      window.clearTimeout(timer);
+      const currentTime = Date.now();
+      setNow(currentTime);
+
+      if (deadline > currentTime) {
+        timer = window.setTimeout(
+          refreshClock,
+          Math.min(deadline - currentTime, 2147483647),
+        );
+      }
+    }
+
+    refreshClock();
+    window.addEventListener("focus", refreshClock);
+    document.addEventListener("visibilitychange", refreshClock);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refreshClock);
+      document.removeEventListener("visibilitychange", refreshClock);
+    };
+  }, [storedStatus, applicationDeadline]);
+
+  const deadlineReached =
+    storedStatus === "receiving" &&
+    Boolean(applicationDeadline) &&
+    Date.parse(applicationDeadline) <= now;
+
+  const effectiveStatus = deadlineReached ? "inactive" : storedStatus;
+  const statusLabel =
+    effectiveStatus === "inactive"
+      ? "Inactive - Limit Reached"
+      : effectiveStatus.charAt(0).toUpperCase() + effectiveStatus.slice(1);
+
+  // Refresh only server-owned status and limit fields. Do not reload
+  // the editor or overwrite questions and other in-progress edits.
+  const refreshFormStatus = async () => {
+    try {
+      const res = await fetch(`/api/forms/${formId}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("Unable to refresh form status.");
+      const { form } = await res.json();
+      if (!form || form.id !== formId) return;
+
+      setNow(Date.now());
+      setFormData((prev: any) => {
+        if (!prev || prev.id !== formId) return prev;
+        return {
+          ...prev,
+          status: form.status,
+          is_open: form.is_open,
+          application_limit: form.application_limit,
+          application_deadline: form.application_deadline,
+        };
+      });
+    } catch (error) {
+      console.error("Unable to refresh form status:", error);
+    }
+  };
 
   const saveFormMeta = async (updates: Record<string, any>) => {
     await enqueueSave(updates);
@@ -648,6 +722,7 @@ export default function EditOrganizerFormPage() {
       if (res.ok) {
         setPublicUrl(json.publicUrl);
         setPublishOpen(true);
+        void refreshFormStatus();
       } else {
         console.error("Publish failed:", json.error);
       }
@@ -752,10 +827,10 @@ export default function EditOrganizerFormPage() {
           <div className="flex items-center gap-[12px] text-[13px] text-[#A5A5A5]">
             <span className="flex items-center gap-[5px]">
               <span
-                className={`w-[7px] h-[7px] rounded-full inline-block ${formData?.status === "receiving" ? "bg-[#639922]" : "bg-[#A5A5A5]"}`}
+                className={`w-[7px] h-[7px] rounded-full inline-block ${effectiveStatus === "receiving" ? "bg-[#639922]" : "bg-[#A5A5A5]"}`}
               />
-              <span className="text-[#262626] capitalize">
-                {formData?.status ?? "draft"}
+              <span className="text-[#262626]">
+                {statusLabel}
               </span>
             </span>
             <span>
@@ -1138,7 +1213,10 @@ export default function EditOrganizerFormPage() {
           formTitle={formData?.title ?? "Untitled Form"}
           formId={formId}
           applicationsCount={appCount}
-          onClose={() => setSetLimitOpen(false)}
+          onClose={() => {
+            setSetLimitOpen(false);
+            void refreshFormStatus();
+          }}
         />
       )}
       {publishOpen && publicUrl && (
@@ -1146,7 +1224,10 @@ export default function EditOrganizerFormPage() {
           formTitle={formData?.title ?? "Untitled Form"}
           publicUrl={publicUrl}
           formId={formId}
-          onClose={() => setPublishOpen(false)}
+          onClose={() => {
+            setPublishOpen(false);
+            void refreshFormStatus();
+          }}
         />
       )}
       {addFieldOpen && (

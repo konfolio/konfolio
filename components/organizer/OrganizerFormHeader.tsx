@@ -8,6 +8,7 @@ type FormMeta = {
   id: string;
   title?: string | null;
   status?: string | null;
+  application_deadline?: string | null;
   organizer_id?: string | null;
 };
 
@@ -20,6 +21,7 @@ export type PortfolioHeaderControls = {
 type NoticeDateField = { key: string; label: string };
 
 function prettyStatus(status?: string | null) {
+  if (status === "limit_reached") return "Inactive - Limit Reached";
   if (!status) return "Draft";
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
@@ -30,6 +32,8 @@ function statusDotColor(status?: string | null) {
       return "bg-emerald-500";
     case "closed":
       return "bg-rose-500";
+    case "limit_reached":
+      return "bg-[#A5A5A5]";
     case "draft":
     default:
       return "bg-zinc-400";
@@ -88,6 +92,52 @@ export default function OrganizerFormHeader({
   const [form, setForm] = useState<FormMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  const deadline = form?.application_deadline
+    ? Date.parse(form.application_deadline)
+    : NaN;
+
+  const effectiveStatus =
+    form?.status === "receiving" &&
+    Number.isFinite(deadline) &&
+    now >= deadline
+      ? "limit_reached"
+      : form?.status;
+
+  // Update the header at the deadline without requiring a page refresh.
+  useEffect(() => {
+    if (form?.status !== "receiving" || !Number.isFinite(deadline)) {
+      return;
+    }
+
+    let timer: number | undefined;
+
+    function checkDeadline() {
+      if (timer !== undefined) window.clearTimeout(timer);
+
+      const currentTime = Date.now();
+      setNow(currentTime);
+
+      if (currentTime < deadline) {
+        // Browser timers cannot exceed a signed 32-bit delay.
+        timer = window.setTimeout(
+          checkDeadline,
+          Math.min(deadline - currentTime, 2_147_483_647),
+        );
+      }
+    }
+
+    checkDeadline();
+    window.addEventListener("focus", checkDeadline);
+    document.addEventListener("visibilitychange", checkDeadline);
+
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener("focus", checkDeadline);
+      document.removeEventListener("visibilitychange", checkDeadline);
+    };
+  }, [deadline, form?.status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,6 +153,7 @@ export default function OrganizerFormHeader({
 
         if (cancelled) return;
 
+        setNow(Date.now());
         setForm(formRes.ok ? formJson.form : null);
       } finally {
         if (!cancelled) setLoading(false);
@@ -212,10 +263,10 @@ export default function OrganizerFormHeader({
             <div className="mt-0.5 flex items-center gap-3 whitespace-nowrap text-xs text-zinc-500 sm:text-sm">
               <div className="flex items-center gap-2">
                 <span
-                  className={`inline-block h-2 w-2 rounded-full ${statusDotColor(form?.status)}`}
+                  className={`inline-block h-2 w-2 rounded-full ${statusDotColor(effectiveStatus)}`}
                 />
                 <span>
-                  {loading ? "Loading..." : prettyStatus(form?.status)}
+                  {loading ? "Loading..." : prettyStatus(effectiveStatus)}
                 </span>
               </div>
 

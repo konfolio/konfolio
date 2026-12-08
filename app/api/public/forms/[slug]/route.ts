@@ -259,6 +259,9 @@ export async function GET(
         event_address,
         cover_image_url,
         application_limit,
+application_deadline,
+is_open,
+fields,
         fields,
         tags,
         published_at,
@@ -403,10 +406,23 @@ export async function GET(
     const recurrenceText =
       form.recurrence_text || null;
 
+    const deadlineReached =
+  form.application_deadline != null &&
+  new Date(form.application_deadline).getTime() <= Date.now();
+
+const effectiveStatus =
+  deadlineReached || form.is_open === false
+    ? "closed"
+    : form.status;
+
     return NextResponse.json(
-      {
-        form: {
-          ...form,
+  {
+    form: {
+      ...form,
+      status: effectiveStatus,
+      deadline_reached: deadlineReached,
+      is_open: effectiveStatus === "receiving",
+      
           organizer_slug: canonicalOrganizerSlug,
           public_url: canonicalUrl,
           event_date_start: eventDateStart,

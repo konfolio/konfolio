@@ -85,6 +85,8 @@ export async function GET(
         event_address,
         cover_image_url,
         application_limit,
+        application_deadline,
+        fields,
         fields,
         tags,
         published_at,
@@ -250,6 +252,25 @@ export async function PATCH(
           : Number(body.application_limit);
     }
 
+    if ("application_deadline" in body) {
+  const deadline = body.application_deadline;
+
+  if (deadline === null) {
+    updates.application_deadline = null;
+  } else {
+    const parsed = new Date(deadline);
+
+    if (Number.isNaN(parsed.getTime())) {
+      return NextResponse.json(
+        { error: "Invalid application deadline" },
+        { status: 400 }
+      );
+    }
+
+    updates.application_deadline = parsed.toISOString();
+  }
+}
+
     if ("fields" in body) {
       if (!Array.isArray(body.fields)) {
         return NextResponse.json(
@@ -301,6 +322,8 @@ export async function PATCH(
         event_address,
         cover_image_url,
         application_limit,
+        application_deadline,
+        fields,
         fields,
         tags,
         published_at,

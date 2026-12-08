@@ -25,6 +25,7 @@ type Form = {
   event_address: string | null;
   cover_image_url: string | null;
   application_limit: number | null;
+  application_deadline?: string | null;
   fields: Field[];
   tags?: string[] | null;
 
@@ -36,12 +37,17 @@ type Form = {
   recurrenceText?: string | null;
 };
 
+function hasDeadlinePassed(deadline?: string | null, now = Date.now()) {
+  return Boolean(deadline && new Date(deadline).getTime() <= now);
+}
+
 export default function ApplyFormPage() {
   const { slug, formId } = useParams();
   const isPreview = typeof formId === "string";
 
   const [currentPage, setCurrentPage] = useState(1);
   const [form, setForm] = useState<Form | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [autofillData, setAutofillData] = useState<Record<string, any>>({});
   const [selectedKonfolioId, setSelectedKonfolioId] = useState<string | null>(
     null,
@@ -149,6 +155,47 @@ export default function ApplyFormPage() {
     fetchForm();
   }, [slug, formId, isPreview]);
 
+  // Update the public page when its loaded deadline expires, even if the
+  // applicant has already opened the form. Organizer previews stay unchanged.
+  const applicationDeadline = form?.application_deadline;
+
+  useEffect(() => {
+    if (isPreview || form?.status !== "receiving" || !applicationDeadline) {
+      return;
+    }
+
+    const deadline = new Date(applicationDeadline).getTime();
+    if (!Number.isFinite(deadline)) return;
+
+    let timer: number | undefined;
+
+    function refreshStatus() {
+      window.clearTimeout(timer);
+      const currentTime = Date.now();
+      setNow(currentTime);
+
+      if (deadline > currentTime) {
+        timer = window.setTimeout(
+          refreshStatus,
+          Math.min(deadline - currentTime, 2147483647),
+        );
+      }
+    }
+
+    refreshStatus();
+    window.addEventListener("focus", refreshStatus);
+    document.addEventListener("visibilitychange", refreshStatus);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refreshStatus);
+      document.removeEventListener("visibilitychange", refreshStatus);
+    };
+  }, [isPreview, form?.status, applicationDeadline]);
+
+  const deadlineReached =
+    !isPreview && hasDeadlinePassed(applicationDeadline, now);
+
   const handleSubmit = async () => {
     // Prevent duplicate requests, including clicks that happen before React
     // has re-rendered after setSubmitting(true).
@@ -160,6 +207,12 @@ export default function ApplyFormPage() {
       alreadySubmitted ||
       submitInFlightRef.current
     ) {
+      return;
+    }
+
+    // Check the clock again in case the timer has not fired yet.
+    if (form.status === "closed" || hasDeadlinePassed(form.application_deadline)) {
+      setNow(Date.now());
       return;
     }
 
@@ -244,7 +297,7 @@ export default function ApplyFormPage() {
         uploadedResponses[fieldId] = data.publicUrl;
       }
 
-      // The backend performs the authoritative duplicate/capacity checks.
+      // The backend performs the authoritative deadline, duplicate and capacity checks.
       const res = await fetch("/api/forms/apply", {
         method: "POST",
         headers: {
@@ -280,6 +333,18 @@ export default function ApplyFormPage() {
       }
 
       if (res.status === 403) {
+        // A 403 can also mean the applicant needs a Konfolio, so only
+        // show the closed-form banner for actual closure/limit responses.
+        if (
+          json?.error === "This form is no longer accepting applications." ||
+          json?.error === "This form has reached its application limit."
+        ) {
+          setForm((previous) =>
+            previous ? { ...previous, status: "closed" } : previous,
+          );
+          return;
+        }
+
         alert(
           json?.error ||
           "This form is no longer accepting applications.",
@@ -422,7 +487,9 @@ export default function ApplyFormPage() {
     );
   }
 
-  if (form.status === "closed") {
+  // Do not replace an in-flight submission or a successful confirmation
+  // with the closed banner just because the clock passed the deadline.
+  if (!submitted && !submitting && (form.status === "closed" || deadlineReached)) {
     return (
       <main className="min-h-screen bg-[#F7F7F7]">
         <Navbar />
@@ -765,6 +832,7 @@ export default function ApplyFormPage() {
                 onClick={handleSubmit}
                 disabled={
                   isPreview ||
+                  deadlineReached ||
                   submitting ||
                   submitted ||
                   alreadySubmitted
