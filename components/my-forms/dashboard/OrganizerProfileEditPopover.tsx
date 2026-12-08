@@ -175,8 +175,6 @@ export default function OrganizerProfileEditPopover({
     profileImageUrl = "",
     organizationName = "Organization Name",
     eventLocationText: eventLocationTextFromProps = "City, Country",
-    formsFilled = 0,
-    visitors = 0,
     betaText = "Beta v.1.0",
   } = data ?? {};
 
@@ -192,6 +190,8 @@ export default function OrganizerProfileEditPopover({
   const [memberSince, setMemberSince] = useState("Member since —");
 
   const [linksMap, setLinksMap] = useState<LinksMap>({});
+  const [formsFilled, setFormsFilled] = useState<number | null>(null);
+  const [visitors, setVisitors] = useState<number | null>(null);
 
   const [linkValue, setLinkValue] = useState("");
   const [linkFocused, setLinkFocused] = useState(false);
@@ -216,6 +216,40 @@ export default function OrganizerProfileEditPopover({
   } | null>(null);
 
   const saveTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    let cancelled = false;
+    setFormsFilled(null);
+    setVisitors(null);
+
+    async function loadCount(
+      functionName: "get_organizer_forms_filled" | "get_organizer_visitor_count",
+      setCount: (value: number) => void,
+    ) {
+      try {
+        const { data, error } = await supabase.rpc(functionName);
+        if (error) throw error;
+
+        if (!cancelled) {
+          setCount(Number(data ?? 0));
+        }
+      } catch (error) {
+        console.error(
+          `[OrganizerProfileEditPopover] ${functionName}:`,
+          error,
+        );
+      }
+    }
+
+    void loadCount("get_organizer_forms_filled", setFormsFilled);
+    void loadCount("get_organizer_visitor_count", setVisitors);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   useEffect(() => setProfileImageUrlText(profileImageUrl), [profileImageUrl]);
   useEffect(
@@ -1067,11 +1101,21 @@ function EditableLinkRow({
   );
 }
 
-function CountBlock({ label, value }: { label: string; value: number }) {
+function CountBlock({
+  label,
+  value,
+}: {
+  label: string;
+  value: number | null;
+}) {
   return (
     <div className="flex flex-col items-start gap-[10px]">
-      <span className="text-[15px] leading-[150%] text-[#A5A5A5]">{label}</span>
-      <span className="text-[15px] leading-[150%] text-[#262626]">{value}</span>
+      <span className="text-[15px] leading-[150%] text-[#A5A5A5]">
+        {label}
+      </span>
+      <span className="text-[15px] leading-[150%] text-[#262626]">
+        {value === null ? "—" : value.toLocaleString()}
+      </span>
     </div>
   );
 }

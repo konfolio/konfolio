@@ -41,6 +41,32 @@ function hasDeadlinePassed(deadline?: string | null, now = Date.now()) {
   return Boolean(deadline && new Date(deadline).getTime() <= now);
 }
 
+async function trackOrganizerFormVisit(formId: string) {
+  try {
+    const key = "konfolio_visitor_id";
+    let visitorId = window.localStorage.getItem(key);
+
+    if (!visitorId) {
+      visitorId = window.crypto.randomUUID();
+      window.localStorage.setItem(key, visitorId);
+    }
+
+    const res = await fetch("/api/organizer/track-form-visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ formId, visitorId }),
+      keepalive: true,
+    });
+
+    if (!res.ok) {
+      console.error("[Organizer form analytics] Tracking failed:", res.status);
+    }
+  } catch (error) {
+    // Analytics must never prevent an applicant from using the form.
+    console.error("[Organizer form analytics]", error);
+  }
+}
+
 export default function ApplyFormPage() {
   const { slug, formId } = useParams();
   const isPreview = typeof formId === "string";
@@ -112,6 +138,10 @@ export default function ApplyFormPage() {
         const json = await res.json();
 
         setForm(json.form);
+
+        if (!isPreview && json.form?.id) {
+          void trackOrganizerFormVisit(json.form.id);
+        }
 
         if (!isPreview && json.autofill && Object.keys(json.autofill).length > 0) {
           setAutofillData(json.autofill);
