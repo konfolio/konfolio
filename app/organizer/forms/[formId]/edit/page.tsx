@@ -400,6 +400,8 @@ export default function EditOrganizerFormPage() {
   const [description, setDescription] = useState("");
   const [editingDescription, setEditingDescription] = useState(false);
   const [eventDateStart, setEventDateStart] = useState("");
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurrenceText, setRecurrenceText] = useState("");
   const [editingEventDate, setEditingEventDate] = useState(false);
   const [eventAddress, setEventAddress] = useState("");
   const [editingEventAddress, setEditingEventAddress] = useState(false);
@@ -421,6 +423,12 @@ export default function EditOrganizerFormPage() {
       setTags(formJson.form.tags ?? []);
       setDescription(formJson.form.description ?? "");
       setEventDateStart(formJson.form.event_date_start ?? "");
+      setIsRecurring(
+        Boolean(formJson.form.is_recurring ?? formJson.form.isRecurring)
+      );
+      setRecurrenceText(
+        formJson.form.recurrence_text ?? formJson.form.recurrenceText ?? ""
+      );
       setEventAddress(formJson.form.event_address ?? "");
       setCoverImageUrl(formJson.form.cover_image_url ?? null);
 
@@ -483,7 +491,19 @@ export default function EditOrganizerFormPage() {
     try {
       const res = await enqueueSave({
         fields, tags, description,
-        event_date_start: eventDateStart || null,
+        ...(isRecurring
+  ? {
+      is_recurring: true,
+      recurrence_text:
+        recurrenceText.trim() || formData?.recurrence_text || null,
+      event_date_start: null,
+      event_date_end: null,
+    }
+  : {
+      is_recurring: false,
+      recurrence_text: null,
+      event_date_start: eventDateStart || null,
+    }),
         event_address: eventAddress,
         cover_image_url: coverImageUrl,
       });
@@ -877,30 +897,66 @@ export default function EditOrganizerFormPage() {
                     />
                   </svg>
                   {editingEventDate ? (
-                    <input
-                      type="date"
-                      autoFocus
-                      value={eventDateStart}
-                      onChange={(e) => setEventDateStart(e.target.value)}
-                      onBlur={() => {
-                        setEditingEventDate(false);
-                        saveFormMeta({ event_date_start: eventDateStart });
-                        setFormData((prev: any) =>
-                          prev ? { ...prev, event_date_start: eventDateStart } : prev,
-                        );
-                      }}
-                      className="text-[14px] text-[#262626] border border-[#E9E9E9] rounded-[8px] px-[8px] py-[2px] bg-white outline-none focus:border-[#C0BDB4]"
-                    />
-                  ) : (
-                    <button
-                      onClick={() => setEditingEventDate(true)}
-                      className="text-left hover:text-[#A5A5A5]"
-                    >
-                      {formData?.event_date_start
-                        ? formatEventDate(formData.event_date_start)
-                        : "Event Date"}
-                    </button>
-                  )}
+  <input
+    type={isRecurring ? "text" : "date"}
+    autoFocus
+    value={isRecurring ? recurrenceText : eventDateStart}
+    placeholder={isRecurring ? "Every Friday at 6 PM" : undefined}
+    onChange={(e) => {
+      if (isRecurring) {
+        setRecurrenceText(e.target.value);
+      } else {
+        setEventDateStart(e.target.value);
+      }
+    }}
+    onBlur={() => {
+      setEditingEventDate(false);
+
+      if (isRecurring) {
+        const text = recurrenceText.trim();
+
+        if (!text) {
+          setRecurrenceText(formData?.recurrence_text ?? "");
+          return;
+        }
+
+        setRecurrenceText(text);
+
+        saveFormMeta({
+          recurrence_text: text,
+        });
+
+        setFormData((prev: any) =>
+          prev
+            ? { ...prev, recurrence_text: text }
+            : prev,
+        );
+      } else {
+        saveFormMeta({
+          event_date_start: eventDateStart || null,
+        });
+
+        setFormData((prev: any) =>
+          prev
+            ? { ...prev, event_date_start: eventDateStart || null }
+            : prev,
+        );
+      }
+    }}
+    className="text-[14px] text-[#262626] border border-[#E9E9E9] rounded-[8px] px-[8px] py-[2px] bg-white outline-none focus:border-[#C0BDB4]"
+  />
+) : (
+  <button
+    onClick={() => setEditingEventDate(true)}
+    className="text-left hover:text-[#A5A5A5]"
+  >
+    {isRecurring
+      ? recurrenceText || "Regular recurrence"
+      : formData?.event_date_start
+        ? formatEventDate(formData.event_date_start)
+        : "Event Date"}
+  </button>
+)}
                 </div>
                 <div className="flex items-center gap-[8px] text-[14px] text-[#262626]">
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
