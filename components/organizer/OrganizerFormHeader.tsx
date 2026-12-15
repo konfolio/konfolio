@@ -250,8 +250,8 @@ export default function OrganizerFormHeader({
 
   return (
     <div className="relative z-10 shrink-0 pb-[20px] pt-[24px] font-inter text-[#262626]">
-      <div className="flex items-center justify-between gap-6">
-        <div className="flex min-w-0 items-center gap-[16px] self-end">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-[16px] gap-y-[8px] self-end lg:w-auto lg:flex-1 lg:flex-nowrap">
           <button
             type="button"
             className="shrink-0 hover:opacity-70"
@@ -263,7 +263,7 @@ export default function OrganizerFormHeader({
           </button>
 
           {/* Title (truncates first when space runs out) */}
-          <div className="flex min-w-0 items-center gap-[16px] text-[18px] leading-[1.4]">
+          <div className="flex min-w-0 flex-1 items-center gap-[16px] text-[18px] leading-[1.4] lg:flex-initial">
             {portfolio ? (
               <>
                 <button
@@ -285,7 +285,7 @@ export default function OrganizerFormHeader({
           </div>
 
           {/* Form status, count, edit link */}
-          <div className="ml-[8px] flex shrink-0 items-center gap-[20px] whitespace-nowrap text-[14px] leading-[1.4]">
+          <div className="flex w-full shrink-0 flex-wrap items-center gap-x-[16px] gap-y-2 whitespace-nowrap pl-[40px] text-[14px] leading-[1.4] lg:ml-[8px] lg:w-auto lg:flex-nowrap lg:gap-x-[20px] lg:pl-0">
             <span className="flex items-center gap-[8px]">
               <span className={`h-[8px] w-[8px] rounded-full ${statusDotColor(effectiveStatus)}`} />
               {loading ? "Loading..." : prettyStatus(effectiveStatus)}
@@ -302,7 +302,7 @@ export default function OrganizerFormHeader({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-[10px]">
+        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-[10px] pl-[40px] lg:pl-0">
           {portfolio?.navigation}
 
           {/* Search: icon until opened */}
@@ -477,7 +477,7 @@ export default function OrganizerFormHeader({
                             </option>
                           ))}
                       </select>
-                      <ArrowDown color="#262626" className={selectArrowClass} />
+                      <ArrowDown className={`${selectArrowClass} [&_path]:stroke-[#262626]`} />
                     </div>
                     <div className="flex flex-col gap-2">
                       {locationFilter.map((loc) => (
@@ -527,7 +527,7 @@ export default function OrganizerFormHeader({
                             </option>
                           ))}
                       </select>
-                      <ArrowDown color="#262626" className={selectArrowClass} />
+                      <ArrowDown className={`${selectArrowClass} [&_path]:stroke-[#262626]`} />
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {merchFilter.map((tag) => (

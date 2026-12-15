@@ -643,8 +643,10 @@ function ApplicationFeedItem({
   onHistory?: (entry: HistoryEntryInput) => void;
   viewOnly?: boolean;
 }) {
-  const [status, setStatus] = useState(app.status ?? "pending");
-  const [notes, setNotes] = useState(app.organizerNotes ?? "");
+  const status = app.status ?? "pending";
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
+  const notes = notesDraft ?? app.organizerNotes ?? "";
   const [copied, setCopied] = useState(false);
   const [otherApplications, setOtherApplications] = useState<OtherApplication[]>([]);
   const [statusOptions, saveStatusOptions] = useStatusOptions(formId);
@@ -676,26 +678,65 @@ function ApplicationFeedItem({
   const { primaryName, personalLine } = nameLines(app);
   const socialLinks = SOCIAL_ICONS.filter(({ key }) => app.applicant.links?.[key]);
 
-  const handleStatusChange = async (newStatus: AppRow["status"]) => {
+  const saveStatus = async (newStatus: string): Promise<boolean> => {
+    setSavingStatus(true);
+    try {
+      const res = await fetch(`/api/applications/${app.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (!res.ok) return false;
+      onUpdate?.({ status: newStatus });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
+  const handleStatusChange = async (newStatus: string) => {
+    if (savingStatus || newStatus === status) return;
     const previous = status;
-    setStatus(newStatus);
-    const res = await fetch(`/api/applications/${app.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: newStatus }),
-    });
-    if (!res.ok) setStatus(previous);
-    else onUpdate?.({ status: newStatus });
+    if (await saveStatus(newStatus)) {
+      onHistory?.({
+        undo: () => void saveStatus(previous),
+        redo: () => void saveStatus(newStatus),
+      });
+    }
+  };
+
+  const saveNotes = async (nextNotes: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/applications/${app.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: nextNotes }),
+      });
+      if (!res.ok) return false;
+      onUpdate?.({ organizerNotes: nextNotes });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const handleNotesBlur = async () => {
-    if (notes === (app.organizerNotes ?? "")) return;
-    const res = await fetch(`/api/applications/${app.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ notes }),
-    });
-    if (res.ok) onUpdate?.({ organizerNotes: notes });
+    const previous = app.organizerNotes ?? "";
+    const next = notes;
+    if (next === previous) {
+      setNotesDraft(null);
+      return;
+    }
+    if (await saveNotes(next)) {
+      // Keep any further typing that happened while this save was in flight.
+      setNotesDraft((draft) => draft === next ? null : draft);
+      onHistory?.({
+        undo: () => void saveNotes(previous),
+        redo: () => void saveNotes(next),
+      });
+    }
   };
 
   const copyEmail = async () => {
@@ -777,7 +818,7 @@ function ApplicationFeedItem({
           <DetailSection label="Notes">
             <textarea
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => setNotesDraft(e.target.value)}
               onBlur={handleNotesBlur}
               aria-label="Notes"
               rows={2}
@@ -791,6 +832,7 @@ function ApplicationFeedItem({
               options={statusOptions}
               onSaveOptions={saveStatusOptions}
               onChange={handleStatusChange}
+              disabled={savingStatus}
               className="w-fit min-w-[150px] max-w-full text-[15px]"
             />
           </DetailSection>
