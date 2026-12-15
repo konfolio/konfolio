@@ -5,6 +5,7 @@ import MerchTagsField from "@/components/fields/MerchTagsField";
 import KonfolioLinkPreview from "@/components/forms/KonfolioLinkPreview";
 import { RichText } from "@/components/forms/RichText";
 import ExportIcon from "@/components/icons/ExportIcon";
+import { FILE_TYPES } from "@/lib/formFileTypes";
 
 export type Field = {
   id: string;
@@ -80,20 +81,7 @@ function clampWords(text: string, limit: number) {
   return text;
 }
 
-export const FILE_TYPES = [
-  { id: "png", label: "PNG", accept: ".png,image/png" },
-  { id: "jpg", label: "JPG", accept: ".jpg,.jpeg,image/jpeg" },
-  { id: "gif", label: "GIF", accept: ".gif,image/gif" },
-  { id: "svg", label: "SVG", accept: ".svg,image/svg+xml" },
-  { id: "webp", label: "WEBP", accept: ".webp,image/webp" },
-  { id: "pdf", label: "PDF", accept: ".pdf,application/pdf" },
-  { id: "pptx", label: "PPTX", accept: ".ppt,.pptx" },
-  { id: "mp4", label: "MP4", accept: ".mp4,video/mp4" },
-  { id: "mov", label: "MOV", accept: ".mov,video/quicktime" },
-  { id: "mp3", label: "MP3", accept: ".mp3,audio/mpeg" },
-  { id: "wav", label: "WAV", accept: ".wav,audio/wav" },
-  { id: "zip", label: "ZIP", accept: ".zip,application/zip" },
-] as const;
+export { FILE_TYPES } from "@/lib/formFileTypes";
 
 export const fileTypeLabels = (ids?: string[]) =>
   FILE_TYPES.filter((t) => ids?.includes(t.id)).map((t) => t.label);
@@ -237,7 +225,8 @@ function UploadBox({
         className="sr-only"
         onChange={(e) => {
           const picked = e.target.files?.[0];
-          if (picked) onChange(picked);
+          if (picked && accepts(picked)) onChange(picked);
+          else if (picked) alert("That file type isn't accepted for this question.");
           e.target.value = "";
         }}
       />

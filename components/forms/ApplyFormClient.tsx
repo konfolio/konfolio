@@ -26,6 +26,7 @@ type Form = {
   event_address: string | null;
   cover_image_url: string | null;
   application_limit: number | null;
+  application_deadline?: string | null;
   fields: Field[];
   tags?: string[] | null;
   is_recurring?: boolean | null;
@@ -33,6 +34,36 @@ type Form = {
   isRecurring?: boolean | null;
   recurrenceText?: string | null;
 };
+
+function hasDeadlinePassed(deadline?: string | null, now = Date.now()) {
+  return Boolean(deadline && new Date(deadline).getTime() <= now);
+}
+
+async function trackOrganizerFormVisit(formId: string) {
+  try {
+    const key = "konfolio_visitor_id";
+    let visitorId = window.localStorage.getItem(key);
+
+    if (!visitorId) {
+      visitorId = window.crypto.randomUUID();
+      window.localStorage.setItem(key, visitorId);
+    }
+
+    const res = await fetch("/api/organizer/track-form-visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ formId, visitorId }),
+      keepalive: true,
+    });
+
+    if (!res.ok) {
+      console.error("[Organizer form analytics] Tracking failed:", res.status);
+    }
+  } catch (error) {
+    // Analytics must never prevent an applicant from using the form.
+    console.error("[Organizer form analytics]", error);
+  }
+}
 
 type Run<T> = { key: string; items: T[] };
 
@@ -112,6 +143,7 @@ export default function ApplyFormClient({
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [responses, setResponses] = useState<Record<string, any>>({});
+  const [now, setNow] = useState(() => Date.now());
   const [organizerName, setOrganizerName] = useState("");
   const [autofillOpen, setAutofillOpen] = useState(false);
   const [organizerLinks, setOrganizerLinks] = useState<Record<string, string>>({});
@@ -174,6 +206,10 @@ export default function ApplyFormClient({
 
         setForm(json.form);
 
+        if (!isPreview && json.form?.id) {
+          void trackOrganizerFormVisit(json.form.id);
+        }
+
         if (!isPreview && json.autofill && Object.keys(json.autofill).length > 0) {
           setAutofillData(json.autofill);
 
@@ -235,6 +271,47 @@ export default function ApplyFormClient({
     return () => controller.abort();
   }, [slug, organizerSlug, isPreview, previewFormId]);
 
+  // Update the public page when its loaded deadline expires, even if the
+  // applicant has already opened the form. Organizer previews stay unchanged.
+  const applicationDeadline = form?.application_deadline;
+
+  useEffect(() => {
+    if (isPreview || form?.status !== "receiving" || !applicationDeadline) {
+      return;
+    }
+
+    const deadline = new Date(applicationDeadline).getTime();
+    if (!Number.isFinite(deadline)) return;
+
+    let timer: number | undefined;
+
+    function refreshStatus() {
+      window.clearTimeout(timer);
+      const currentTime = Date.now();
+      setNow(currentTime);
+
+      if (deadline > currentTime) {
+        timer = window.setTimeout(
+          refreshStatus,
+          Math.min(deadline - currentTime, 2147483647),
+        );
+      }
+    }
+
+    refreshStatus();
+    window.addEventListener("focus", refreshStatus);
+    document.addEventListener("visibilitychange", refreshStatus);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refreshStatus);
+      document.removeEventListener("visibilitychange", refreshStatus);
+    };
+  }, [isPreview, form?.status, applicationDeadline]);
+
+  const deadlineReached =
+    !isPreview && hasDeadlinePassed(applicationDeadline, now);
+
   const handleSubmit = async () => {
     if (
       isPreview ||
@@ -244,6 +321,12 @@ export default function ApplyFormClient({
       alreadySubmitted ||
       submitInFlightRef.current
     ) {
+      return;
+    }
+
+    // Recheck immediately before submission in case the deadline timer has not fired.
+    if (form.status === "closed" || hasDeadlinePassed(form.application_deadline)) {
+      setNow(Date.now());
       return;
     }
 
@@ -524,7 +607,7 @@ export default function ApplyFormClient({
     );
   }
 
-  if (form.status === "closed") {
+  if (!submitted && !submitting && (form.status === "closed" || deadlineReached)) {
     return (
       <main className="min-h-screen bg-[#F7F7F7]">
         <Navbar />

@@ -408,9 +408,11 @@ export default function EditOrganizerFormPage() {
     }
 
     setIsRecurring(true);
+    setEventDateStart("");
+    setEventDateEnd("");
     setRecurrenceText(text);
     setEventDateText(text);
-    saveFormMeta({ is_recurring: true, recurrence_text: text });
+    saveFormMeta({ is_recurring: true, recurrence_text: text, event_date_start: null, event_date_end: null });
   };
 
   /** Calendar picks replace any typed text */
@@ -741,8 +743,8 @@ export default function EditOrganizerFormPage() {
           fields,
           tags,
           description,
-          event_date_start: eventDateStart || null,
-          event_date_end: eventDateEnd || null,
+          event_date_start: isRecurring ? null : eventDateStart || null,
+          event_date_end: isRecurring ? null : eventDateEnd || null,
           is_recurring: isRecurring,
           recurrence_text: recurrenceText,
           event_address: eventAddress,
