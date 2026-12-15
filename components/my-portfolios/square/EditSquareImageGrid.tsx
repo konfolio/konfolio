@@ -235,9 +235,9 @@ export default function EditSquareImageGrid({
   const secondaryTextClass = backgroundIsDark ? "text-white/40" : "text-black/40"
   const secondaryPlaceholderClass = backgroundIsDark ? "placeholder:text-white/40" : "placeholder:text-black/40"
   return (
-    <section className="flex w-full min-w-0 max-w-[922px] flex-col items-center justify-center py-0 min-[701px]:min-w-[600px] min-[701px]:py-[30px]">
-      <div className="w-full min-w-[600px] max-w-[922px] max-[700px]:min-w-0">
-        <div className="grid w-full grid-cols-1 gap-0 min-[701px]:grid-cols-3 min-[701px]:gap-[15px]">
+    <section className="flex w-full min-w-0 max-w-[922px] flex-1 flex-col items-center justify-center py-0 min-[701px]:py-[30px]">
+      <div className="w-full max-w-[922px] min-[701px]:max-w-[min(922px,calc(100dvh_-_60px))]">
+        <div className="grid w-full grid-cols-1 gap-0 min-[701px]:grid-cols-3 min-[701px]:gap-[10px] min-[1200px]:gap-[15px]">
           {cells.map((cell, idx) => {
             const hasImage = Boolean(cell.src)
             const isDragOver = dragOverIdx === idx
@@ -252,7 +252,7 @@ export default function EditSquareImageGrid({
               <div
                 key={cell.id ?? String(idx)}
                 className={[
-                  "group relative aspect-square overflow-visible rounded-none min-[701px]:rounded-[15px] focus-within:z-[200]",
+                  "group relative aspect-square w-full min-h-0 overflow-visible rounded-none min-[701px]:rounded-[15px] focus-within:z-[200]",
                   MOBILE_ORDER_CLASSES[idx] ?? "order-none",
                 ].join(" ")}
                 onDragOver={(e) => onDragOver(idx, e)}

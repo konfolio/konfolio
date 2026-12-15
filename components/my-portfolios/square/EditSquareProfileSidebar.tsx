@@ -90,7 +90,16 @@ type Props = {
   }) => void
 }
 
-
+// Makes the editor's MerchTagPicker tags match the published tags
+const merchTagSizeClass = [
+  "[&>div]:!gap-[10px]",
+  "[&_.group]:!h-[24px]",
+  "[&_.group>div]:!flex",
+  "[&_.group>div]:!px-[20px]",
+  "[&_.group>div]:!border-[0.5px]",
+  "[&_span]:!text-[14px]",
+  "[&_span]:!leading-[150%]",
+].join(" ")
 
 type OpenPicker = "banner" | "background" | null
 
@@ -154,16 +163,16 @@ function iconLabelForKey(key: string) {
   return "Link"
 }
 
-function IconForKey({ k }: { k: string }) {
-  if (k === "website") return <HomeIcon className="w-[24px] h-[24px]" />
-  if (k === "shop") return <ShopIcon className="w-[24px] h-[24px]" />
-  if (k === "instagram") return <InstagramIcon className="w-[24px] h-[24px]" />
-  if (k === "x") return <XIcon className="w-[24px] h-[24px]" />
-  if (k === "facebook") return <FacebookIcon className="w-[24px] h-[24px]" />
-  if (k === "tumblr") return <TumblrIcon className="w-[24px] h-[24px]" />
-  if (k === "pixiv") return <PixivIcon className="w-[24px] h-[24px]" />
-  if (k === "bluesky") return <BlueskyIcon className="w-[24px] h-[24px]" />
-  return <HomeIcon className="w-[24px] h-[24px]" />
+function IconForKey({ k, className = "w-[24px] h-[24px]" }: { k: string; className?: string }) {
+  if (k === "website") return <HomeIcon className={className} />
+  if (k === "shop") return <ShopIcon className={className} />
+  if (k === "instagram") return <InstagramIcon className={className} />
+  if (k === "x") return <XIcon className={className} />
+  if (k === "facebook") return <FacebookIcon className={className} />
+  if (k === "tumblr") return <TumblrIcon className={className} />
+  if (k === "pixiv") return <PixivIcon className={className} />
+  if (k === "bluesky") return <BlueskyIcon className={className} />
+  return <HomeIcon className={className} />
 }
 
 function KonfolioLogo({ primaryTextColor }: { primaryTextColor: string }) {
@@ -171,10 +180,9 @@ function KonfolioLogo({ primaryTextColor }: { primaryTextColor: string }) {
     <Link
       href="/explore"
       aria-label="Go to Explore"
-      className="absolute left-1/2 -translate-x-1/2 top-[30px] w-[84px] h-[18.67px] opacity-50 select-none cursor-pointer"
+      className="block h-[18.67px] w-[84px] select-none opacity-50 cursor-pointer"
     >
       <div
-        className="absolute left-1/2 -translate-x-1/2 top-0"
         style={{
           fontFamily: "Inknut Antiqua",
           fontStyle: "normal",
@@ -408,7 +416,6 @@ export default function EditSquareProfileSidebar({
   const activeLinks = useMemo(() => getActiveLinkUrls(linksValue), [linksValue])
 
   const bannerIsDark = useMemo(() => isDarkHexColor(localBanner), [localBanner])
-  const backgroundIsDark = useMemo(() => isDarkHexColor(localBg), [localBg])
 
   const secondaryTextClass = bannerIsDark ? "text-white/40" : "text-black/40"
   const secondaryPlaceholderClass = bannerIsDark ? "placeholder:text-white/40" : "placeholder:text-black/40"
@@ -418,13 +425,11 @@ export default function EditSquareProfileSidebar({
     ? "[&_path]:stroke-white"
     : "[&_path]:stroke-[#262626]"
   const primaryTextColor = bannerIsDark ? "#FFFFFF" : "#262626"
-  const primaryIconPathClass = bannerIsDark
-    ? "[&_path]:stroke-white [&_path]:fill-white"
-    : "[&_path]:stroke-[#262626] [&_path]:fill-[#262626]"
   const primarySocialIconClass = bannerIsDark
     ? "[&_svg]:text-white [&_path]:!stroke-white [&_path]:!fill-white [&_circle]:!stroke-white [&_circle]:!fill-white"
     : "[&_svg]:text-[#262626] [&_path]:!stroke-[#262626] [&_path]:!fill-[#262626] [&_circle]:!stroke-[#262626] [&_circle]:!fill-[#262626]"
 
+  /* ============================== MOBILE ============================== */
   if (mobileCollapsed) {
     return (
       <section
@@ -433,7 +438,7 @@ export default function EditSquareProfileSidebar({
         aria-expanded={mobileExpanded}
       >
         <div className="flex w-full items-center gap-[10px]">
-          <div className="flex min-w-0 flex-1 items-center lg:items-center gap-[15px]">
+          <div className="flex min-w-0 flex-1 items-center gap-[15px]">
             <button
               type="button"
               aria-label="Profile image"
@@ -558,11 +563,11 @@ export default function EditSquareProfileSidebar({
                       }
                       aria-label={iconLabelForKey(l.key)}
                       className={[
-                        "flex h-[33px] w-[33px] items-center justify-center cursor-pointer",
+                        "flex h-[22px] w-[22px] shrink-0 items-center justify-center cursor-pointer [&_svg]:!h-[22px] [&_svg]:!w-[22px]",
                         primarySocialIconClass,
                       ].join(" ")}
                     >
-                      <IconForKey k={l.key} />
+                      <IconForKey k={l.key} className="h-[22px] w-[22px]" />
                     </a>
                   ))}
                 </div>
@@ -598,7 +603,7 @@ export default function EditSquareProfileSidebar({
                     >
                       <span
                         className={[
-                          "font-inter text-[15px] font-normal leading-[140%]",
+                          "font-inter text-[14px] font-normal leading-[140%]",
                           primaryTextClass,
                         ].join(" ")}
                       >
@@ -670,21 +675,25 @@ export default function EditSquareProfileSidebar({
                 )}
               </div></PortfolioField>
 
-              <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail}>{!editable && publicEmailSlot !== undefined ? <div className={secondaryTextClass}>{publicEmailSlot}</div> : (<> {editable ? (
-                <input
-                  value={localEmail}
-                  onChange={(e) => {
-                    setLocalEmail(e.target.value)
-                    onChangeEmail?.(e.target.value)
-                  }}
-                  placeholder="myemailaddress@konfolio.com"
-                  className={`w-full bg-transparent text-center font-inter text-[15px] leading-[140%] ${secondaryTextClass} ${secondaryPlaceholderClass} outline-none`}
-                />
-              ) : (
-                <p className={`m-0 w-full truncate text-center font-inter text-[15px] leading-[140%] ${secondaryTextClass}`}>
-                  {safeStr(localEmail) || "myemailaddress@konfolio.com"}
-                </p>
-              )} </>)}</PortfolioField>
+              <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail}>
+                {!editable && publicEmailSlot !== undefined ? (
+                  <div className={`font-inter text-[15px] leading-[21px] ${secondaryTextClass}`}>{publicEmailSlot}</div>
+                ) : editable ? (
+                  <input
+                    value={localEmail}
+                    onChange={(e) => {
+                      setLocalEmail(e.target.value)
+                      onChangeEmail?.(e.target.value)
+                    }}
+                    placeholder="myemailaddress@konfolio.com"
+                    className={`block h-[21px] w-full p-0 text-center font-inter font-normal text-[15px] leading-[21px] ${secondaryTextClass} ${secondaryPlaceholderClass} bg-transparent outline-none`}
+                  />
+                ) : (
+                  <p className={`m-0 w-full text-center font-inter font-normal text-[15px] leading-[21px] ${secondaryTextClass}`}>
+                    {safeStr(localEmail)}
+                  </p>
+                )}
+              </PortfolioField>
             </div>
 
             {editable ? (
@@ -766,182 +775,194 @@ export default function EditSquareProfileSidebar({
     )
   }
 
+  /* ============================== DESKTOP ============================== */
   return (
     <aside
-      className="relative flex w-full max-w-[316px] flex-col items-center gap-[10px] px-[20px] py-[30px] lg:min-h-[982px] lg:py-[40px]"
+      className={[
+        "relative flex w-full max-w-[316px] shrink-0 self-stretch flex-col items-center gap-[10px] px-[20px] lg:min-h-screen",
+        editable ? "" : "py-[30px] lg:py-[40px]",
+      ].join(" ")}
       style={{ backgroundColor: localBanner }}
     >
       {editable ? (
-        <div className="relative flex h-[36px] w-full max-w-[276px] items-center justify-center gap-[40px]">
-          <div className="absolute left-0 top-1/2 -translate-y-1/2">
-            <button
-              type="button"
-              aria-label="Back"
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                if (onBack) onBack()
-                else window.location.href = backHref
-              }}
-              className={[
-                "w-[30px] h-[30px] flex items-center justify-center cursor-pointer",
-                primaryStrokeClass,
-              ].join(" ")}
-            >
-              <ArrowLeft className="w-[30px] h-[30px]" />
-            </button>
-          </div>
-
-          <div
-            ref={colorButtonsWrapRef}
-            className="relative flex items-center justify-end gap-[5px] w-[98px] h-[36px]"
-          >
-            <div
-              className={[
-                "w-[16px] h-[16px] flex items-center justify-center",
-                bannerIsDark ? "text-white" : "text-[#262626]",
-              ].join(" ")}
-            >
-              <BrushIcon className="w-[16px] h-[16px]" />
+        <div
+          className="sticky top-0 z-[30] flex w-full max-w-[276px] items-center justify-center pt-[30px] pb-[10px] lg:pt-[40px]"
+          style={{ backgroundColor: localBanner }}
+        >
+          <div className="relative flex h-[36px] w-full items-center justify-center">
+            <div className="absolute left-0 top-1/2 -translate-y-1/2">
+              <button
+                type="button"
+                aria-label="Back"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (onBack) onBack()
+                  else window.location.href = backHref
+                }}
+                className={[
+                  "w-[30px] h-[30px] flex items-center justify-center cursor-pointer",
+                  primaryStrokeClass,
+                ].join(" ")}
+              >
+                <ArrowLeft className="w-[30px] h-[30px]" />
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => togglePicker("banner")}
-              aria-label="Pick banner color"
-              className="w-[36px] h-[36px] rounded-full border border-[rgba(165,165,165,0.5)] bg-white cursor-pointer relative overflow-hidden"
+            <div
+              ref={colorButtonsWrapRef}
+              className="relative flex items-center justify-end gap-[5px] w-[98px] h-[36px]"
             >
-              <span className="absolute inset-0" style={{ backgroundColor: localBanner }} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => togglePicker("background")}
-              aria-label="Pick background color"
-              className="w-[36px] h-[36px] rounded-full border border-[rgba(165,165,165,0.5)] bg-white cursor-pointer relative overflow-hidden"
-            >
-              <span className="absolute inset-0" style={{ backgroundColor: localBg }} />
-            </button>
-
-            {openPicker ? (
               <div
-                ref={colorPopoverRef}
-                className="absolute z-[200] top-[52px] left-1/2 -translate-x-1/2 w-[276px]"
+                className={[
+                  "w-[16px] h-[16px] flex items-center justify-center",
+                  bannerIsDark ? "text-white" : "text-[#262626]",
+                ].join(" ")}
               >
-                <ColorPicker
-                  label={pickerLabel}
-                  valueHex={pickerHex}
-                  onChangeHex={setPickerHex}
-                  swatches={pickerSwatches}
-                  onChangeSwatches={setPickerSwatches}
-                  onRequestClose={() => setOpenPicker(null)}
-                />
+                <BrushIcon className="w-[16px] h-[16px]" />
               </div>
-            ) : null}
+
+              <button
+                type="button"
+                onClick={() => togglePicker("banner")}
+                aria-label="Pick banner color"
+                className="w-[36px] h-[36px] rounded-full border border-[rgba(165,165,165,0.5)] bg-white cursor-pointer relative overflow-hidden"
+              >
+                <span className="absolute inset-0" style={{ backgroundColor: localBanner }} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => togglePicker("background")}
+                aria-label="Pick background color"
+                className="w-[36px] h-[36px] rounded-full border border-[rgba(165,165,165,0.5)] bg-white cursor-pointer relative overflow-hidden"
+              >
+                <span className="absolute inset-0" style={{ backgroundColor: localBg }} />
+              </button>
+
+              {openPicker ? (
+                <div
+                  ref={colorPopoverRef}
+                  className="absolute z-[200] top-[52px] left-1/2 -translate-x-1/2 w-[276px]"
+                >
+                  <ColorPicker
+                    label={pickerLabel}
+                    valueHex={pickerHex}
+                    onChangeHex={setPickerHex}
+                    swatches={pickerSwatches}
+                    onChangeSwatches={setPickerSwatches}
+                    onRequestClose={() => setOpenPicker(null)}
+                  />
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : (
-        <>
-          <KonfolioLogo primaryTextColor={primaryTextColor} />
-          <div className="h-[24px] w-[276px]" />
-        </>
+        <div className="sticky top-[30px] z-[30] -mb-[10px] flex h-0 w-full justify-center lg:top-[40px]">
+          <div className="absolute top-0">
+            <KonfolioLogo primaryTextColor={primaryTextColor} />
+          </div>
+        </div>
       )}
 
       <div className="w-full max-w-[276px] flex-1 flex flex-col items-center justify-center gap-[30px]">
-        <div
-          className={[
-            "relative w-[189px] h-[189px] bg-white rounded-[15px] overflow-hidden",
-            editable ? "cursor-pointer" : "cursor-default",
-          ].join(" ")}
-          onDrop={onDrop}
-          onDragOver={onDragOver}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={onFileInputChange}
-          />
-
-          {editable ? (
-            <button
-              type="button"
-              className="group/photo absolute inset-0 z-[1] cursor-pointer"
-              aria-label="Upload profile image"
-              onClick={openFilePicker}
-            >
-              <span className="sr-only">Upload</span>
-              <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/photo:opacity-100 group-focus-visible/photo:opacity-100">
-                <PencilIcon className={`h-[24px] w-[24px] ${localImgUrl && bannerIsDark ? "text-white" : "text-black"}`} />
-              </span>
-            </button>
-          ) : null}
-
-          {localImgUrl ? (
-            <img
-              src={localImgUrl}
-              alt=""
-              className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-              draggable={false}
+        <div className="w-full max-w-[276px] flex flex-col items-center gap-[10px]">
+          <div
+            className={[
+              "relative w-[189px] h-[189px] bg-white rounded-[15px] overflow-hidden",
+              editable ? "cursor-pointer" : "cursor-default",
+            ].join(" ")}
+            onDrop={onDrop}
+            onDragOver={onDragOver}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={onFileInputChange}
             />
-          ) : null}
 
-          {!localImgUrl && (
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-[5px]">
-              <div className="w-[52px] h-[52px] flex items-center justify-center text-[#A5A5A5] [&_path]:stroke-[#A5A5A5] [&_path]:fill-[#A5A5A5]">
-                <ImageIcon />
+            {editable ? (
+              <button
+                type="button"
+                className="group/photo absolute inset-0 z-[1] cursor-pointer"
+                aria-label="Upload profile image"
+                onClick={openFilePicker}
+              >
+                <span className="sr-only">Upload</span>
+                <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover/photo:opacity-100 group-focus-visible/photo:opacity-100">
+                  <PencilIcon className={`h-[24px] w-[24px] ${localImgUrl && bannerIsDark ? "text-white" : "text-black"}`} />
+                </span>
+              </button>
+            ) : null}
+
+            {localImgUrl ? (
+              <img
+                src={localImgUrl}
+                alt=""
+                className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                draggable={false}
+              />
+            ) : null}
+
+            {!localImgUrl && (
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-[5px]">
+                <div className="w-[52px] h-[52px] flex items-center justify-center text-[#A5A5A5] [&_path]:stroke-[#A5A5A5] [&_path]:fill-[#A5A5A5]">
+                  <ImageIcon />
+                </div>
+                <p className="m-0 w-[140px] font-inter font-normal text-[11px] leading-[13px] text-center text-black/40">
+                  {editable ? "Drop image here or click to open files" : ""}
+                </p>
               </div>
-              <p className="m-0 w-[140px] font-inter font-normal text-[11px] leading-[13px] text-center text-black/40">
-                {editable ? "Drop image here or click to open files" : ""}
+            )}
+          </div>
+
+          <div className="w-full flex flex-col items-center">
+            {editable ? (
+              <PortfolioField label="business name" editable={editable} isDark={bannerIsDark}><input
+                value={localBusiness}
+                onChange={(e) => {
+                  setLocalBusiness(e.target.value)
+                  onChangeBusinessName?.(e.target.value)
+                }}
+                placeholder="Business Name"
+                className={[
+                  `w-full text-center font-inter font-normal text-[22px] leading-[140%] ${secondaryPlaceholderClass} bg-transparent outline-none`,
+                  primaryTextClass,
+                ].join(" ")}
+              /></PortfolioField>
+            ) : (
+              <p
+                className={[
+                  "m-0 w-full text-center font-inter font-normal text-[22px] leading-[140%]",
+                  primaryTextClass,
+                ].join(" ")}
+              >
+                {safeStr(localBusiness) || "Business Name"}
               </p>
-            </div>
-          )}
+            )}
+
+            {editable ? (
+              <PortfolioField label="your name" editable={editable} isDark={bannerIsDark}><input
+                value={localDisplay}
+                onChange={(e) => {
+                  setLocalDisplay(e.target.value)
+                  onChangeDisplayName?.(e.target.value)
+                }}
+                placeholder="Your Name"
+                className={`block h-[21px] w-full p-0 text-center font-inter font-normal text-[15px] leading-[21px] ${secondaryTextClass} ${secondaryPlaceholderClass} bg-transparent outline-none`}
+              /></PortfolioField>
+            ) : (
+              <p className={`m-0 w-full text-center font-inter font-normal text-[15px] leading-[21px] ${secondaryTextClass}`}>
+                {safeStr(localDisplay) || "Your Name"}
+              </p>
+            )}
+          </div>
         </div>
 
-        <div className="w-full max-w-[276px] flex flex-col items-center gap-[12px]">
-          {editable ? (
-            <PortfolioField label="business name" editable={editable} isDark={bannerIsDark}><input
-              value={localBusiness}
-              onChange={(e) => {
-                setLocalBusiness(e.target.value)
-                onChangeBusinessName?.(e.target.value)
-              }}
-              placeholder="Business Name"
-              className={[
-                `w-full text-center font-inter font-normal text-[22px] leading-[140%] ${secondaryPlaceholderClass} bg-transparent outline-none`,
-                primaryTextClass,
-              ].join(" ")}
-            /></PortfolioField>
-          ) : (
-            <p
-              className={[
-                "m-0 w-full text-center font-inter font-normal text-[22px] leading-[140%]",
-                primaryTextClass,
-              ].join(" ")}
-            >
-              {safeStr(localBusiness) || "Business Name"}
-            </p>
-          )}
-
-          {editable ? (
-            <PortfolioField label="your name" editable={editable} isDark={bannerIsDark}><input
-              value={localDisplay}
-              onChange={(e) => {
-                setLocalDisplay(e.target.value)
-                onChangeDisplayName?.(e.target.value)
-              }}
-              placeholder="Your Name"
-              className={`w-full text-center font-inter font-normal text-[15px] leading-[140%] ${secondaryTextClass} ${secondaryPlaceholderClass} bg-transparent outline-none`}
-            /></PortfolioField>
-          ) : (
-            <p className={`m-0 w-full text-center font-inter font-normal text-[15px] leading-[140%] ${secondaryTextClass}`}>
-              {safeStr(localDisplay) || "Your Name"}
-            </p>
-          )}
-        </div>
-
-        <div className="w-full max-w-[276px] flex items-center justify-center">
+        <div className="w-full max-w-[276px] flex items-center justify-center [&>div]:!gap-[10px]">
           {editable ? (
             showAddLink ? (
               <LinkPicker onAddLinkClick={onAddLinkClick} value={linksValue} onChange={onChangeLinks} bannerIsDark={bannerIsDark} />
@@ -963,11 +984,11 @@ export default function EditSquareProfileSidebar({
                   }
                   aria-label={iconLabelForKey(l.key)}
                   className={[
-                    "w-[24px] h-[24px] flex items-center justify-center cursor-pointer",
+                    "flex h-[22px] w-[22px] shrink-0 items-center justify-center cursor-pointer [&_svg]:!h-[22px] [&_svg]:!w-[22px]",
                     primarySocialIconClass,
                   ].join(" ")}
                 >
-                  <IconForKey k={l.key} />
+                  <IconForKey k={l.key} className="h-[22px] w-[22px]" />
                 </a>
               ))}
             </div>
@@ -976,7 +997,7 @@ export default function EditSquareProfileSidebar({
 
         {editable ? (
           showMerchTag ? (
-            <div className="relative z-[20] w-[276px] flex justify-center">
+            <div className={`relative z-[20] w-[276px] flex justify-center ${merchTagSizeClass}`}>
               <MerchTagPicker
                 maxTags={8}
                 onMerchClick={onMerchClick}
@@ -1003,7 +1024,7 @@ export default function EditSquareProfileSidebar({
               >
                 <span
                   className={[
-                    "font-inter font-normal text-[15px] leading-[150%]",
+                    "font-inter font-normal text-[14px] leading-[150%]",
                     primaryTextClass,
                   ].join(" ")}
                 >
@@ -1015,12 +1036,12 @@ export default function EditSquareProfileSidebar({
         )}
 
         {showPrevVendsSection ? (
-          <div className="relative z-[10] w-[276px] flex flex-col items-center gap-[12px]">
+          <div className="relative z-[10] w-[276px] flex flex-col items-center gap-[8px]">
             <p className={`m-0 w-full text-center font-inter font-normal text-[15px] leading-[140%] ${secondaryTextClass}`}>
               Previous Vends
             </p>
 
-            <div className="w-full flex flex-col items-center gap-[6px]">
+            <div className="w-full flex flex-col items-center gap-[4px]">
               {localPrevVends.map((value, i) => (
                 <PreviousVend key={i} value={value} editable={editable} textClassName={primaryTextClass}
                   onChange={(next) => pushPrevVends(localPrevVends.map((item, index) => index === i ? next : item))}
@@ -1040,24 +1061,15 @@ export default function EditSquareProfileSidebar({
                   }
                 }}
                 placeholder={localPrevVends.length > 0 ? "Type an event..." : "Vended Event 2026"}
-                className={`
-                  w-full
-                  text-center
-                  font-inter font-normal
-                  text-[15px] leading-[140%]
-                  ${secondaryTextClass}
-                  ${secondaryPlaceholderClass}
-                  bg-transparent
-                  outline-none
-                `}
+                className={`w-full text-center font-inter font-normal text-[15px] leading-[140%] ${secondaryTextClass} ${secondaryPlaceholderClass} bg-transparent outline-none`}
               />
             ) : null}
           </div>
         ) : null}
 
-        <div className="w-full max-w-[276px] flex flex-col items-center gap-[12px]">
+        <div className="w-full max-w-[276px] flex flex-col items-center gap-[4px]">
           <div className="flex justify-center">
-            <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation}><div className="inline-flex items-center gap-[5px]">
+            <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation}><div className="flex h-[21px] items-center gap-[5px]">
               <div className={`w-[12px] h-[12px] flex items-center justify-center ${secondaryTextClass}`}>
                 <LocationIcon className="w-[12px] h-[12px]" />
               </div>
@@ -1071,54 +1083,43 @@ export default function EditSquareProfileSidebar({
                   }}
                   placeholder="City, State"
                   size={Math.max(localLocation.length || 0, 8)}
-                  className={`
-                    w-auto
-                    text-center
-                    font-inter font-normal
-                    text-[15px] leading-[140%]
-                     ${secondaryTextClass}
-                    ${secondaryPlaceholderClass}
-                    bg-transparent
-                    outline-none
-                  `}
+                  className={`block h-[21px] w-auto p-0 text-center font-inter font-normal text-[15px] leading-[21px] ${secondaryTextClass} ${secondaryPlaceholderClass} bg-transparent outline-none`}
                 />
               ) : (
-                <span className={`font-inter font-normal text-[15px] leading-[140%] ${secondaryTextClass}`}>
+                <span className={`font-inter font-normal text-[15px] leading-[21px] ${secondaryTextClass}`}>
                   {safeStr(localLocation)}
                 </span>
               )}
             </div></PortfolioField>
           </div>
 
-          <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail}>{!editable && publicEmailSlot !== undefined ? <div className={secondaryTextClass}>{publicEmailSlot}</div> : (<> {editable ? (
-            <input
-              value={localEmail}
-              onChange={(e) => {
-                setLocalEmail(e.target.value)
-                onChangeEmail?.(e.target.value)
-              }}
-              placeholder="myemailaddress@konfolio.com"
-              className={`
-                w-full
-                text-center
-                font-inter font-normal
-                text-[15px] leading-[140%]
-                 ${secondaryTextClass}
-                ${secondaryPlaceholderClass}
-                bg-transparent
-                outline-none
-              `}
-            />
-          ) : (
-            <p className={`m-0 w-full text-center font-inter font-normal text-[15px] leading-[140%] ${secondaryTextClass}`}>
-              {safeStr(localEmail)}
-            </p>
-          )} </>)}</PortfolioField>
+          <PortfolioField label="email" editable={editable} isDark={bannerIsDark} visible={showEmail} onVisibilityChange={onChangeShowEmail}>
+            {!editable && publicEmailSlot !== undefined ? (
+              <div className={`font-inter text-[15px] leading-[21px] ${secondaryTextClass}`}>{publicEmailSlot}</div>
+            ) : editable ? (
+              <input
+                value={localEmail}
+                onChange={(e) => {
+                  setLocalEmail(e.target.value)
+                  onChangeEmail?.(e.target.value)
+                }}
+                placeholder="myemailaddress@konfolio.com"
+                className={`block h-[21px] w-full p-0 text-center font-inter font-normal text-[15px] leading-[21px] ${secondaryTextClass} ${secondaryPlaceholderClass} bg-transparent outline-none`}
+              />
+            ) : (
+              <p className={`m-0 w-full text-center font-inter font-normal text-[15px] leading-[21px] ${secondaryTextClass}`}>
+                {safeStr(localEmail)}
+              </p>
+            )}
+          </PortfolioField>
         </div>
       </div>
 
       {editable ? (
-        <div className="w-full max-w-[276px] h-[30px] flex items-center justify-center gap-[10px]">
+        <div
+          className="sticky bottom-0 z-[30] flex w-full max-w-[276px] items-center justify-center gap-[10px] pt-[10px] pb-[30px] lg:pb-[40px]"
+          style={{ backgroundColor: localBanner }}
+        >
           <SecondaryButton
             onClick={onPublish}
             className={
