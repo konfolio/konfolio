@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { normalizeFileTypes } from "@/lib/formFileTypes";
 
 function createAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -24,24 +25,37 @@ type FormField = {
   sortOrder?: number;
   page?: number;
   conditional?: { fieldKey: string; value: string } | null;
+  width?: string;
+  group?: string;
+  wordLimit?: number | string;
+  textStyle?: string;
+  acceptTypes?: unknown;
 };
 
 function normalizeFields(fields: FormField[]) {
-  return fields.map((field, index) => ({
-    id: String(field.id || crypto.randomUUID()),
-    type: field.type || "short_text",
-    label: String(field.label || "Untitled Question"),
-    field_key: field.field_key || undefined,
-    required: Boolean(field.required),
-    placeholder: field.placeholder || "",
-    options: Array.isArray(field.options) ? field.options : [],
-    sortOrder:
-      field.sortOrder !== undefined && field.sortOrder !== null
-        ? Number(field.sortOrder)
-        : index,
-    page: field.page ?? 1,
-    conditional: field.conditional ?? null,
-  }));
+  return fields.map((field, index) => {
+    const wordLimit = Number(field.wordLimit);
+    const acceptTypes = normalizeFileTypes(field.acceptTypes);
+    return {
+      id: String(field.id || crypto.randomUUID()),
+      type: field.type || "short_text",
+      label: String(field.label || "Untitled Question"),
+      field_key: field.field_key || undefined,
+      required: Boolean(field.required),
+      placeholder: field.placeholder || "",
+      options: Array.isArray(field.options) ? field.options : [],
+      sortOrder:
+        field.sortOrder !== undefined && field.sortOrder !== null ? Number(field.sortOrder) : index,
+      page: field.page ?? 1,
+      conditional: field.conditional ?? null,
+      ...(acceptTypes !== undefined ? { acceptTypes } : {}),
+      // Layout and display settings from the editor
+      ...(field.width === "half" || field.width === "full" ? { width: field.width } : {}),
+      ...(typeof field.group === "string" && field.group ? { group: field.group } : {}),
+      ...(Number.isFinite(wordLimit) && wordLimit > 0 ? { wordLimit: Math.round(wordLimit) } : {}),
+      ...(field.textStyle === "heading" || field.textStyle === "body" ? { textStyle: field.textStyle } : {}),
+    };
+  });
 }
 
 function isValidStatus(status: string) {
@@ -229,6 +243,16 @@ export async function PATCH(
 
       // Keeps old code compatible.
       updates.end_date = endDate || null;
+    }
+
+    // A recurring event must not retain fixed dates, even if an older client sends both.
+    if (updates.is_recurring === true) {
+      updates.event_date_start = null;
+      updates.event_date_end = null;
+      updates.start_date = null;
+      updates.end_date = null;
+    } else if (updates.is_recurring === false) {
+      updates.recurrence_text = null;
     }
 
     if ("event_address" in body || "location" in body || "eventAddress" in body) {

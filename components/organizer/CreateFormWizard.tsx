@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import GooglePlacesAutocomplete from "@/components/GooglePlacesAutocomplete";
 
@@ -49,6 +49,17 @@ export default function CreateFormWizard({ open, onClose }: Props) {
     setData((prev) => ({ ...prev, [key]: value }));
   }
 
+  // Enter/Return runs the step's action. Each action already ignores empty input
+  function onEnter(action: () => void) {
+    return (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (e.key !== "Enter" || e.nativeEvent.isComposing || e.defaultPrevented) return;
+      // Buttons already click on Enter; don't fire twice
+      if ((e.target as HTMLElement).tagName === "BUTTON") return;
+      e.preventDefault();
+      action();
+    };
+  }
+
   function goNext() {
     if (step === 1) {
       if (!data.title.trim()) return;
@@ -73,7 +84,7 @@ export default function CreateFormWizard({ open, onClose }: Props) {
   }
 
   async function handleCreate() {
-    if (!data.location.trim()) return;
+    if (loading || !data.location.trim()) return;
 
     try {
       setLoading(true);
@@ -168,7 +179,7 @@ export default function CreateFormWizard({ open, onClose }: Props) {
           </h1>
 
           {step === 1 && (
-            <div className="flex flex-1 flex-col items-center justify-center">
+            <div className="flex flex-1 flex-col items-center justify-center" onKeyDown={onEnter(goNext)}>
               <input
                 value={data.title}
                 onChange={(e) => update("title", e.target.value)}
@@ -204,7 +215,7 @@ export default function CreateFormWizard({ open, onClose }: Props) {
           )}
 
           {step === 2 && (
-            <div className="flex flex-1 flex-col items-center justify-center">
+            <div className="flex flex-1 flex-col items-center justify-center" onKeyDown={onEnter(goNext)}>
               {data.isRecurring ? (
                 <div
                   style={{

@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Link from "next/link";
 import Image from "next/image";
 
 import { supabase } from "@/lib/supabaseClient";
+import { stripHtml } from "@/components/forms/RichText";
 import AutofillDrawer from "@/components/autofill/AutofillDrawer";
 import AutofillPromptCard from "@/components/autofill/AutofillPromptCard";
 import StatusBanner from "@/components/StatusBanner";
-import FieldRenderer, { Field } from "@/components/FieldRenderer";
+import FieldRenderer, { type Field, isFullWidth } from "@/components/FieldRenderer";
+import { formatEventDateRange } from "@/lib/eventDates";
 
 type Form = {
   id: string;
@@ -24,6 +26,7 @@ type Form = {
   event_address: string | null;
   cover_image_url: string | null;
   application_limit: number | null;
+  application_deadline?: string | null;
   fields: Field[];
   tags?: string[] | null;
   is_recurring?: boolean | null;
@@ -31,6 +34,93 @@ type Form = {
   isRecurring?: boolean | null;
   recurrenceText?: string | null;
 };
+
+function hasDeadlinePassed(deadline?: string | null, now = Date.now()) {
+  return Boolean(deadline && new Date(deadline).getTime() <= now);
+}
+
+async function trackOrganizerFormVisit(formId: string) {
+  try {
+    const key = "konfolio_visitor_id";
+    let visitorId = window.localStorage.getItem(key);
+
+    if (!visitorId) {
+      visitorId = window.crypto.randomUUID();
+      window.localStorage.setItem(key, visitorId);
+    }
+
+    const res = await fetch("/api/organizer/track-form-visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ formId, visitorId }),
+      keepalive: true,
+    });
+
+    if (!res.ok) {
+      console.error("[Organizer form analytics] Tracking failed:", res.status);
+    }
+  } catch (error) {
+    // Analytics must never prevent an applicant from using the form.
+    console.error("[Organizer form analytics]", error);
+  }
+}
+
+type Run<T> = { key: string; items: T[] };
+
+/** Splits a list into runs of consecutive items that share a key */
+function runsBy<T>(items: T[], keyOf: (item: T) => string): Run<T>[] {
+  const runs: Run<T>[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    const last = runs[runs.length - 1];
+    if (last && last.key === key) last.items.push(item);
+    else runs.push({ key, items: [item] });
+  }
+  return runs;
+}
+
+const conditionKey = (f: Field) => f.conditional ? `if:${f.conditional.fieldKey}=${f.conditional.value}` : "always";
+const groupKey = (f: Field) => (f.group ? `group:${f.group}` : `field:${f.id}`);
+
+const fieldKeyOf = (f: any): string | undefined => f.field_key ?? f.fieldKey;
+
+/** Ids of fields hidden because their condition (or a parent's condition) isn't met */
+function getHiddenFieldIds(fields: Field[], responses: Record<string, any>): Set<string> {
+  const byKey = new Map<string, Field>();
+  for (const f of fields) {
+    const key = fieldKeyOf(f);
+    if (key) byKey.set(key, f);
+  }
+
+  const isVisible = (field: Field, trail = new Set<string>()): boolean => {
+    if (!field.conditional) return true;
+    if (trail.has(field.id)) return true; // ignore circular conditions
+    const parent = byKey.get(field.conditional.fieldKey);
+    if (!parent) return true;
+    trail.add(field.id);
+    // Hidden if the answer doesn't match OR the parent itself is hidden
+    return responses[parent.id] === field.conditional.value && isVisible(parent, trail);
+  };
+
+  const hidden = new Set<string>();
+  for (const f of fields) if (!isVisible(f)) hidden.add(f.id);
+  return hidden;
+}
+
+/** Removes answers for fields that are currently hidden */
+function withoutHiddenAnswers(fields: Field[], responses: Record<string, any>) {
+  const hidden = getHiddenFieldIds(fields, responses);
+  let changed = false;
+  const next = { ...responses };
+  for (const id of hidden) {
+    if (id in next) {
+      delete next[id];
+      changed = true;
+    }
+  }
+  return changed ? next : responses;
+}
+
 
 type ApplyFormClientProps =
   | { mode?: "public"; organizerSlug?: string; formSlug: string; previewFormId?: never }
@@ -53,6 +143,7 @@ export default function ApplyFormClient({
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [responses, setResponses] = useState<Record<string, any>>({});
+  const [now, setNow] = useState(() => Date.now());
   const [organizerName, setOrganizerName] = useState("");
   const [autofillOpen, setAutofillOpen] = useState(false);
   const [organizerLinks, setOrganizerLinks] = useState<Record<string, string>>({});
@@ -64,21 +155,12 @@ export default function ApplyFormClient({
     ? Math.max(...(form.fields ?? []).map((f: any) => f.page ?? 1), 1)
     : 1;
 
-  const isFieldVisible = (field: any): boolean => {
-    if (!field.conditional) return true;
-
-    const { fieldKey, value } = field.conditional;
-    const dependsOn = form?.fields.find(
-      (f: any) => f.field_key === fieldKey,
-    );
-
-    if (!dependsOn) return true;
-
-    return responses[dependsOn.id] === value;
-  };
+  const hiddenFieldIds = form
+    ? getHiddenFieldIds(form.fields ?? [], responses)
+    : new Set<string>();
 
   const currentFields = (form?.fields ?? []).filter(
-    (f: any) => (f.page ?? 1) === currentPage && isFieldVisible(f),
+    (f: any) => (f.page ?? 1) === currentPage && !hiddenFieldIds.has(f.id),
   );
 
   useEffect(() => {
@@ -124,13 +206,19 @@ export default function ApplyFormClient({
 
         setForm(json.form);
 
+        if (!isPreview && json.form?.id) {
+          void trackOrganizerFormVisit(json.form.id);
+        }
+
         if (!isPreview && json.autofill && Object.keys(json.autofill).length > 0) {
           setAutofillData(json.autofill);
 
-          setResponses((previousResponses) => ({
-            ...json.autofill,
-            ...previousResponses,
-          }));
+          setResponses((previousResponses) =>
+            withoutHiddenAnswers(json.form.fields ?? [], {
+              ...json.autofill,
+              ...previousResponses,
+            }),
+          );
         }
 
         if (!isPreview) {
@@ -183,6 +271,47 @@ export default function ApplyFormClient({
     return () => controller.abort();
   }, [slug, organizerSlug, isPreview, previewFormId]);
 
+  // Update the public page when its loaded deadline expires, even if the
+  // applicant has already opened the form. Organizer previews stay unchanged.
+  const applicationDeadline = form?.application_deadline;
+
+  useEffect(() => {
+    if (isPreview || form?.status !== "receiving" || !applicationDeadline) {
+      return;
+    }
+
+    const deadline = new Date(applicationDeadline).getTime();
+    if (!Number.isFinite(deadline)) return;
+
+    let timer: number | undefined;
+
+    function refreshStatus() {
+      window.clearTimeout(timer);
+      const currentTime = Date.now();
+      setNow(currentTime);
+
+      if (deadline > currentTime) {
+        timer = window.setTimeout(
+          refreshStatus,
+          Math.min(deadline - currentTime, 2147483647),
+        );
+      }
+    }
+
+    refreshStatus();
+    window.addEventListener("focus", refreshStatus);
+    document.addEventListener("visibilitychange", refreshStatus);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refreshStatus);
+      document.removeEventListener("visibilitychange", refreshStatus);
+    };
+  }, [isPreview, form?.status, applicationDeadline]);
+
+  const deadlineReached =
+    !isPreview && hasDeadlinePassed(applicationDeadline, now);
+
   const handleSubmit = async () => {
     if (
       isPreview ||
@@ -192,6 +321,12 @@ export default function ApplyFormClient({
       alreadySubmitted ||
       submitInFlightRef.current
     ) {
+      return;
+    }
+
+    // Recheck immediately before submission in case the deadline timer has not fired.
+    if (form.status === "closed" || hasDeadlinePassed(form.application_deadline)) {
+      setNow(Date.now());
       return;
     }
 
@@ -208,7 +343,7 @@ export default function ApplyFormClient({
     if (missing.length > 0) {
       alert(
         `Please fill in all required fields: ${missing
-          .map((f: any) => f.label)
+          .map((f: any) => stripHtml(f.label))
           .join(", ")}`,
       );
 
@@ -219,9 +354,11 @@ export default function ApplyFormClient({
     setSubmitting(true);
 
     try {
-      const uploadedResponses = { ...responses };
+      // Only answers for visible fields are uploaded and submitted
+      const visibleResponses = withoutHiddenAnswers(form.fields ?? [], responses);
+      const uploadedResponses = { ...visibleResponses };
 
-      for (const [fieldId, val] of Object.entries(responses)) {
+      for (const [fieldId, val] of Object.entries(visibleResponses)) {
         if (!(val instanceof File)) {
           continue;
         }
@@ -379,14 +516,43 @@ export default function ApplyFormClient({
       mappedResponses,
     );
 
-    setResponses((previousResponses) => ({
-      ...previousResponses,
-      ...mappedResponses,
-    }));
+    setResponses((previousResponses) =>
+      withoutHiddenAnswers(form.fields ?? [], {
+        ...previousResponses,
+        ...mappedResponses,
+      }),
+    );
 
     setSelectedKonfolioId(konfolioId);
     setAutofillOpen(false);
   };
+
+  const goToPage = (page: number) => {
+    setCurrentPage(page);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const updateResponse = (fieldId: string, val: any) => {
+    setResponses((prev) =>
+      withoutHiddenAnswers(form?.fields ?? [], { ...prev, [fieldId]: val }),
+    );
+  };
+
+  // One 2-column grid per group; half-width fields pair up on desktop
+  const renderGroups = (fields: Field[]) =>
+    runsBy(fields, groupKey).map((run, i) => (
+      <div key={`${run.key}-${i}`} className="grid grid-cols-1 gap-x-[60px] gap-y-[20px] md:grid-cols-2">
+        {run.items.map((field) => (
+          <div key={field.id} className={isFullWidth(field) ? "md:col-span-2" : undefined}>
+            <FieldRenderer
+              field={field}
+              value={responses[field.id]}
+              onChange={(val) => updateResponse(field.id, val)}
+            />
+          </div>
+        ))}
+      </div>
+    ));
 
   if (loading) {
     return (
@@ -416,7 +582,7 @@ export default function ApplyFormClient({
         <Navbar />
 
         <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-          <div className="w-full max-w-[720px] flex flex-col gap-[24px]">
+          <div className="w-full max-w-[960px] flex flex-col gap-[35px]">
             <FormHeader form={form} />
 
             <div className="bg-white rounded-[20px] border-[0.5px] border-[#E9E9E9] px-[32px] py-[40px] flex flex-col items-center gap-[12px]">
@@ -441,13 +607,13 @@ export default function ApplyFormClient({
     );
   }
 
-  if (form.status === "closed") {
+  if (!submitted && !submitting && (form.status === "closed" || deadlineReached)) {
     return (
       <main className="min-h-screen bg-[#F7F7F7]">
         <Navbar />
 
         <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-          <div className="w-full max-w-[720px]">
+          <div className="w-full max-w-[960px]">
             <FormHeader form={form} />
 
             <StatusBanner
@@ -470,7 +636,7 @@ export default function ApplyFormClient({
         <Navbar />
 
         <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-          <div className="w-full max-w-[720px] flex flex-col gap-[24px]">
+          <div className="w-full max-w-[960px] flex flex-col gap-[24px]">
             <FormHeader form={form} />
 
             <div className="w-full bg-white rounded-[16px] border-[0.5px] border-[#E9E9E9] px-[32px] py-[32px] flex flex-col gap-[8px]">
@@ -629,7 +795,7 @@ export default function ApplyFormClient({
       <Navbar />
 
       <div className="w-full flex justify-center px-[16px] sm:px-[40px] py-[40px]">
-        <div className="w-full max-w-[720px] flex flex-col gap-[32px]">
+        <div className="w-full max-w-[960px] flex flex-col gap-[100px]">
           {isPreview && (
             <div role="status" className="rounded-[12px] border border-[#E9E9E9] bg-white px-[20px] py-[14px] text-[14px] text-[#262626]">
               Preview only — responses entered here will not be submitted.
@@ -696,42 +862,41 @@ export default function ApplyFormClient({
           )}
 
           {currentFields.length > 0 ? (
-            <div className="flex flex-col gap-[24px]">
-              {currentFields.map((field: any) => (
-                <FieldRenderer
-                  key={field.id}
-                  field={field}
-                  value={responses[field.id]}
-                  onChange={(val) =>
-                    setResponses((prev) => ({
-                      ...prev,
-                      [field.id]: val,
-                    }))
-                  }
-                />
-              ))}
+            <div className="flex flex-col gap-[50px] md:gap-[150px]">
+              {runsBy(currentFields as Field[], conditionKey).map((run, i) =>
+                run.key === "always" ? (
+                  <Fragment key={`always-${i}`}>{renderGroups(run.items)}</Fragment>
+                ) : (
+                  // Conditional ("If yes") fields sit together in a white card
+                  <div
+                    key={`${run.key}-${i}`}
+                    className="flex flex-col gap-[40px] rounded-[15px] bg-white px-5 py-6 md:gap-[50px] md:px-[25px] md:py-[30px]"
+                  >
+                    {renderGroups(run.items)}
+                  </div>
+                ),
+              )}
             </div>
           ) : (
-            <p className="text-[14px] text-[#A5A5A5]">
-              No fields on this page.
-            </p>
+            <p className="text-[14px] text-[#A5A5A5]">No fields on this page.</p>
           )}
 
-          <div className="flex items-center gap-[12px]">
+          {/* Page 1: primary on the left. Later pages: Back left, primary right */}
+          <div className={`flex items-center gap-[12px] ${currentPage > 1 ? "justify-between" : ""}`}>
             {currentPage > 1 && (
               <button
-                onClick={() =>
-                  setCurrentPage((p) => p - 1)
-                }
+                type="button"
+                onClick={() => goToPage(currentPage - 1)}
                 disabled={submitting}
-                className="h-[44px] px-[24px] rounded-full border border-[#E9E9E9] text-[14px] text-[#262626] hover:opacity-70 disabled:opacity-50"
+                className="h-[33px] w-[150px] rounded-full border border-[#262626] bg-transparent font-inter text-[15px] text-[#262626] transition-colors hover:bg-black/5 disabled:opacity-50"
               >
-                ← Back
+                Back
               </button>
             )}
 
             {currentPage < totalPages ? (
               <button
+                type="button"
                 onClick={() => {
                   const missing = currentFields.filter(
                     (f: any) =>
@@ -739,44 +904,28 @@ export default function ApplyFormClient({
                       (responses[f.id] === undefined ||
                         responses[f.id] === "" ||
                         responses[f.id] === null ||
-                        (Array.isArray(responses[f.id]) &&
-                          responses[f.id].length === 0)),
+                        (Array.isArray(responses[f.id]) && responses[f.id].length === 0)),
                   );
-
                   if (!isPreview && missing.length > 0) {
-                    alert(
-                      `Please fill in: ${missing
-                        .map((f: any) => f.label)
-                        .join(", ")}`,
-                    );
-
+                    alert(`Please fill in: ${missing.map((f: any) => stripHtml(f.label)).join(", ")}`);
                     return;
                   }
-
-                  setCurrentPage((p) => p + 1);
+                  goToPage(currentPage + 1);
                 }}
                 disabled={submitting}
-                className="h-[44px] px-[32px] rounded-full bg-[#262626] text-[14px] text-white hover:opacity-80 disabled:opacity-50"
+                className="h-[33px] w-[150px] rounded-full bg-[#262626] font-inter text-[15px] text-white transition-colors hover:bg-black disabled:opacity-50"
               >
-                Next →
+                Next
               </button>
             ) : (
               <button
+                type="button"
                 onClick={handleSubmit}
-                disabled={
-                  isPreview ||
-                  submitting ||
-                  submitted ||
-                  alreadySubmitted
-                }
+                disabled={isPreview || submitting || submitted || alreadySubmitted}
                 aria-busy={submitting}
-                className="h-[44px] px-[32px] rounded-full bg-[#262626] text-[14px] text-white hover:opacity-80 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="h-[33px] w-[150px] rounded-full bg-[#262626] font-inter text-[15px] text-white transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting
-                  ? "Submitting..."
-                  : submitted
-                    ? "Application Submitted"
-                    : "Submit Application"}
+                {submitting ? "Submitting…" : "Submit"}
               </button>
             )}
           </div>
@@ -788,178 +937,73 @@ export default function ApplyFormClient({
   );
 }
 
-function formatEventDate(dateStr: string) {
-  const [y, m, d] = dateStr.split("-").map(Number);
-
-  if (!y || !m || !d) {
-    return dateStr;
-  }
-
-  return new Date(y, m - 1, d).toLocaleDateString(
-    "en-US",
-    {
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-    },
-  );
-}
-
-function formatEventDateRange(
-  start: string,
-  end?: string | null,
-) {
-  if (!end || end === start) {
-    return formatEventDate(start);
-  }
-
-  const [sy, sm, sd] = start.split("-").map(Number);
-  const [ey, em, ed] = end.split("-").map(Number);
-
-  if (!sy || !sm || !sd || !ey || !em || !ed) {
-    return `${start} - ${end}`;
-  }
-
-  const startMonth = new Date(
-    sy,
-    sm - 1,
-    sd,
-  ).toLocaleDateString("en-US", {
-    month: "long",
-  });
-
-  const endMonth = new Date(
-    ey,
-    em - 1,
-    ed,
-  ).toLocaleDateString("en-US", {
-    month: "long",
-  });
-
-  if (sy === ey && sm === em) {
-    return `${startMonth} ${sd} - ${ed} ${ey}`;
-  }
-
-  if (sy === ey) {
-    return `${startMonth} ${sd} - ${endMonth} ${ed} ${ey}`;
-  }
-
-  return `${startMonth} ${sd} ${sy} - ${endMonth} ${ed} ${ey}`;
-}
-
 function FormHeader({ form }: { form: Form }) {
-  const isRecurring = Boolean(
-    form.is_recurring ?? form.isRecurring,
-  );
-
-  const recurrenceText =
-    form.recurrence_text ??
-    form.recurrenceText ??
-    "";
-
-  const shouldShowDateInfo =
-    (isRecurring && recurrenceText.trim()) ||
-    form.event_date_start;
+  const isRecurring = Boolean(form.is_recurring ?? form.isRecurring);
+  const recurrenceText = form.recurrence_text ?? form.recurrenceText ?? "";
+  const shouldShowDateInfo = (isRecurring && recurrenceText.trim()) || form.event_date_start;
 
   return (
-    <div className="flex flex-col gap-[12px]">
+    <div className="flex flex-col gap-[25px]">
       {form.cover_image_url && (
-        <div className="w-full h-[200px] rounded-[12px] overflow-hidden mb-[8px]">
+        <div className="mb-[8px] h-[200px] w-full overflow-hidden rounded-[12px]">
           <Image
             src={form.cover_image_url}
             alt="Cover"
-            width={720}
+            width={960}
             height={200}
-            className="w-full h-full object-cover"
+            className="h-full w-full object-cover"
           />
         </div>
       )}
 
-      <h1 className="text-[28px] font-medium text-[#262626]">
-        {form.title}
-      </h1>
+      {/* Name, date, location */}
+      <div className="flex flex-col gap-[10px]">
+        <h1 className="m-0 text-[28px] font-medium text-[#262626]">{form.title}</h1>
 
-      {shouldShowDateInfo && (
-        <div className="flex items-center gap-[8px] text-[14px] text-[#A5A5A5]">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-          >
-            <rect
-              x="2"
-              y="3"
-              width="12"
-              height="11"
-              rx="1.5"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-
-            <path
-              d="M5 2v2M11 2v2M2 7h12"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-          </svg>
-
-          <span>
-            {isRecurring
-              ? recurrenceText
-              : form.event_date_start &&
-              formatEventDateRange(
-                form.event_date_start,
-                form.event_date_end,
-              )}
-          </span>
-        </div>
-      )}
-
-      {form.event_address && (
-        <div className="flex items-center gap-[8px] text-[14px] text-[#A5A5A5]">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-          >
-            <path
-              d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-
-            <circle
-              cx="8"
-              cy="6.5"
-              r="1.5"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-          </svg>
-
-          <span>{form.event_address}</span>
-        </div>
-      )}
-
-      {Array.isArray(form.tags) &&
-        form.tags.length > 0 && (
-          <div className="flex flex-wrap gap-[8px]">
-            {form.tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center h-[24px] px-[12px] rounded-full border border-[#E9E9E9] text-[13px] text-[#262626]"
-              >
-                {tag}
-              </span>
-            ))}
+        {shouldShowDateInfo && (
+          <div className="flex items-center gap-[8px] text-[14px] text-[#A5A5A5]">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+              <path d="M5 2v2M11 2v2M2 7h12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
+            <span>
+              {isRecurring
+                ? recurrenceText
+                : form.event_date_start && formatEventDateRange(form.event_date_start, form.event_date_end)}
+            </span>
           </div>
         )}
 
+        {form.event_address && (
+          <div className="flex items-center gap-[8px] text-[14px] text-[#A5A5A5]">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M8 1.5a5 5 0 0 1 5 5c0 3.5-5 8.5-5 8.5S3 10 3 6.5a5 5 0 0 1 5-5Z"
+                stroke="currentColor"
+                strokeWidth="1.2"
+              />
+              <circle cx="8" cy="6.5" r="1.5" stroke="currentColor" strokeWidth="1.2" />
+            </svg>
+            <span>{form.event_address}</span>
+          </div>
+        )}
+      </div>
+
+      {Array.isArray(form.tags) && form.tags.length > 0 && (
+        <div className="flex flex-wrap gap-[10px]">
+          {form.tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex h-[30px] items-center rounded-full bg-white px-[15px] font-inter text-[15px] text-[#262626]"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+
       {form.description && (
-        <p className="text-[14px] text-[#262626] mt-[4px]">
+        <p className="mt-[4px] whitespace-pre-line font-inter text-[15px] leading-[140%] text-[#262626]">
           {form.description}
         </p>
       )}
