@@ -10,13 +10,15 @@ import {
   type ReactNode,
 } from "react";
 import { Check, Copy, ExternalLink, MapPin } from "lucide-react";
-import { AppRow, Field, formatTimeSubmitted } from "./ApplicationsTable";
+import { AppRow, Field, formatTimeSubmitted, linkHref, OpenLinkButton } from "./ApplicationsTable";
 import type { PortfolioHeaderControls } from "./OrganizerFormHeader";
 import ApplicantsExpand from "./ApplicantsExpand";
 import { stripHtml } from "@/components/forms/RichText";
 import type { SocialKey } from "@/lib/socialKeys";
 import { parseEventLine } from "@/lib/previousVends";
 import StatusSelect, { useStatusOptions } from "./StatusSelect";
+import { answerText, useAnswerOverrides, useEditableFieldKeys } from "./answerOverrides";
+import type { HistoryEntryInput } from "@/hooks/useUndoHistory";
 
 import HomeIcon from "@/components/icons/HomeIcon";
 import ArrowDown from "@/components/icons/ArrowDown";
@@ -109,6 +111,8 @@ export default function ApplicationDrawer({
   onUpdate,
   onClose,
   renderHeader,
+  onHistory,
+  viewOnly = false,
 }: {
   formId: string;
   app: AppRow | null;
@@ -117,6 +121,8 @@ export default function ApplicationDrawer({
   onUpdate?: (id: string, updates: Partial<AppRow>) => void;
   onClose: () => void;
   renderHeader: (controls: PortfolioHeaderControls) => ReactNode;
+  onHistory?: (entry: HistoryEntryInput) => void;
+  viewOnly?: boolean;
 }) {
   const feed = useMemo<AppRow[]>(() => {
     if (allApplicants && allApplicants.length > 0) return allApplicants;
@@ -185,6 +191,7 @@ export default function ApplicationDrawer({
     const speeds: number[] = [];
     let lastWheel = 0;
     let released = true; // no move made yet in this burst
+    let panelScrolled = false; // this burst scrolled the details panel
 
     const average = (n: number) => {
       const recent = speeds.slice(-n);
@@ -200,6 +207,7 @@ export default function ApplicationDrawer({
       if (now - lastWheel > WHEEL_GESTURE_GAP) {
         speeds.length = 0;
         released = true;
+        panelScrolled = false;
       }
       lastWheel = now;
       speeds.push(Math.abs(e.deltaY));
@@ -207,7 +215,17 @@ export default function ApplicationDrawer({
 
       // Only the active applicant's details panel scrolls first
       const details = detailsPanelOf(e.target);
-      if (details?.closest("[data-active]") && canScrollFurther(details, dir)) return;
+      if (details?.closest("[data-active]")) {
+        if (canScrollFurther(details, dir)) {
+          panelScrolled = true;
+          return;
+        }
+        // Panel hit its edge mid-gesture: swallow the rest (incl. momentum)
+        if (panelScrolled) {
+          e.preventDefault();
+          return;
+        }
+      }
 
       e.preventDefault();
 
@@ -227,15 +245,22 @@ export default function ApplicationDrawer({
     const el = viewportRef.current;
     if (!el) return;
     let startY = 0;
+    let startScrollTop: number | null = null;
 
     const onStart = (e: TouchEvent) => {
       startY = e.touches[0].clientY;
+      const details = detailsPanelOf(e.target);
+      startScrollTop = details?.closest("[data-active]") ? details.scrollTop : null;
     };
     const onEnd = (e: TouchEvent) => {
       const dy = startY - e.changedTouches[0].clientY;
       if (Math.abs(dy) < SWIPE_MIN) return;
       const details = detailsPanelOf(e.target);
-      if (details?.closest("[data-active]") && canScrollFurther(details, Math.sign(dy))) return;
+      if (details?.closest("[data-active]")) {
+        // This swipe scrolled the panel, or the panel can still scroll: don't page
+        if (startScrollTop !== null && details.scrollTop !== startScrollTop) return;
+        if (canScrollFurther(details, Math.sign(dy))) return;
+      }
       goTo(indexRef.current + Math.sign(dy));
     };
 
@@ -288,7 +313,7 @@ export default function ApplicationDrawer({
               type="button"
               aria-expanded={expandOpen}
               onClick={() => setExpandOpen((open) => !open)}
-              className="relative z-50 flex min-w-0 max-w-full items-center gap-[10px] text-[20px] leading-[1.4] text-[#262626] hover:opacity-70"
+              className="relative z-50 flex min-w-0 max-w-full items-center gap-[10px] text-[18px] leading-[1.4] text-[#262626] hover:opacity-70"
             >
               <span className="h-[26px] w-[26px] shrink-0 overflow-hidden rounded-full bg-[#E9E9E9]">
                 {activeApp.applicant.avatarUrl ? (
@@ -388,6 +413,8 @@ export default function ApplicationDrawer({
                       fields={fields}
                       number={i + 1}
                       onUpdate={(updates) => onUpdate?.(a.id, updates)}
+                      onHistory={onHistory}
+                      viewOnly={viewOnly}
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center rounded-[15px] bg-white text-[13px] text-black/40 shadow-[5px_5px_25px_rgba(0,0,0,0.05)]">
@@ -460,7 +487,7 @@ function ApplicationPortfolio({ app }: { app: AppRow }) {
   }, [hasPortfolio, app.konfolio.id, app.konfolio.template, app.konfolio.content, app.applicant.businessName]);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 items-start justify-center [container-type:size] md:h-full md:flex-none md:aspect-[4.1/3] md:max-w-[calc(100%_-_clamp(300px,30%,380px)_-_20px)]">
+    <div className="flex min-h-0 min-w-0 flex-1 items-start justify-center [container-type:size] md:h-full md:flex-none md:aspect-[4.1/3] md:max-w-[calc(100%_-_clamp(320px,25%,460px)_-_20px)]">
       <div
         ref={paneRef}
         className="relative aspect-[4/3] w-[min(100cqw,calc(100cqh*4/3))] overflow-hidden rounded-[15px] bg-[#F7F7F7] shadow-[5px_5px_25px_rgba(0,0,0,0.05)]"
@@ -592,7 +619,7 @@ function ExternalPortfolioCard({ app }: { app: AppRow }) {
 /** Label above a block in the details panel */
 function DetailSection({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-[10px]">
+    <div className="flex min-w-0 flex-col gap-[10px]">
       <p className="m-0 text-[15px] leading-[1.4] text-[#262626]">{label}</p>
       {children}
     </div>
@@ -605,18 +632,24 @@ function ApplicationFeedItem({
   fields,
   number,
   onUpdate,
+  onHistory,
+  viewOnly = false,
 }: {
   formId: string;
   app: AppRow;
   fields?: Field[];
   number: number;
   onUpdate?: (updates: Partial<AppRow>) => void;
+  onHistory?: (entry: HistoryEntryInput) => void;
+  viewOnly?: boolean;
 }) {
   const [status, setStatus] = useState(app.status ?? "pending");
   const [notes, setNotes] = useState(app.organizerNotes ?? "");
   const [copied, setCopied] = useState(false);
   const [otherApplications, setOtherApplications] = useState<OtherApplication[]>([]);
   const [statusOptions, saveStatusOptions] = useStatusOptions(formId);
+  const { overrides: answerOverrides, editAnswer } = useAnswerOverrides(formId, onHistory);
+  const editableKeys = useEditableFieldKeys(formId);
 
   useEffect(() => {
     if (!app.applicant?.id) return;
@@ -680,14 +713,6 @@ function ApplicationFeedItem({
     ? [...fields].sort((a, b) => a.sort_order - b.sort_order)
     : Object.keys(answers).map((key) => ({ id: key, field_key: key, label: key.replace(/_/g, " ") }));
 
-  const formatValue = (val: unknown) =>
-    Array.isArray(val)
-      ? val.length > 0
-        ? val.join(", ")
-        : "—"
-      : val === null || val === undefined || val === ""
-        ? "—"
-        : String(val);
 
   return (
     <>
@@ -696,7 +721,7 @@ function ApplicationFeedItem({
       {/* Details panel: scrolls on its own before the feed pages */}
       <div
         data-application-details
-        className="flex h-[45%] min-h-0 min-w-0 shrink-0 flex-col overflow-y-auto overscroll-contain rounded-[15px] bg-white px-[20px] pb-[30px] pt-[20px] font-inter text-[#262626] shadow-[5px_5px_25px_rgba(0,0,0,0.05)] md:h-full md:w-[30%] md:min-w-[300px] md:max-w-[380px]"
+        className="flex h-[45%] min-h-0 min-w-0 shrink-0 flex-col overflow-y-auto overflow-x-hidden overscroll-contain rounded-[15px] bg-white px-[20px] pb-[30px] pt-[20px] font-inter text-[#262626] shadow-[5px_5px_25px_rgba(0,0,0,0.05)] md:h-full md:w-[25%] md:min-w-[340px] md:max-w-[460px]"
       >
         <div className="flex items-center justify-between gap-3 text-[13px] text-[#A5A5A5]">
           <span>{app.createdAt ? `Submitted on ${formatTimeSubmitted(app.createdAt)}` : ""}</span>
@@ -766,6 +791,7 @@ function ApplicationFeedItem({
               options={statusOptions}
               onSaveOptions={saveStatusOptions}
               onChange={handleStatusChange}
+              className="w-fit min-w-[150px] max-w-full text-[15px]"
             />
           </DetailSection>
 
@@ -773,7 +799,7 @@ function ApplicationFeedItem({
             <DetailSection label="Tag usage in form">
               <div className="flex flex-col items-start gap-[10px]">
                 {app.tagUsage.map(({ tag, percentage }) => (
-                  <div key={tag} className="flex items-center gap-[8px] text-[15px] leading-none">
+                  <div key={tag} className="flex flex-wrap items-center gap-[8px] text-[15px] leading-none">
                     <span className="flex h-[25px] items-center rounded-full border border-[#A5A5A5] px-[20px]">
                       {tag}
                     </span>
@@ -804,13 +830,53 @@ function ApplicationFeedItem({
             </DetailSection>
           )}
 
-          {questionFields.map((f) => (
-            <DetailSection key={f.id} label={stripHtml(f.label) || "Question"}>
-              <div className="break-words rounded-[15px] bg-[#F7F7F7] px-[24px] py-[10px] text-[15px] leading-[1.4]">
-                {formatValue(answers[f.field_key])}
-              </div>
-            </DetailSection>
-          ))}
+          {questionFields.map((f) => {
+            const label = stripHtml(f.label) || "Question";
+            const text = answerText(answerOverrides, app.id, f.field_key, answers[f.field_key]);
+            const href = text ? linkHref(text) : null;
+            const editable = editableKeys.has(f.field_key) && !viewOnly;
+
+            return (
+              <DetailSection key={f.id} label={label}>
+                {/* group/link: hovering the answer shows the open-in-new-tab button */}
+                <div className="group/link relative">
+                  {editable ? (
+                    <textarea
+                      value={text}
+                      onChange={(e) => editAnswer(app.id, f.field_key, e.target.value)}
+                      placeholder="—"
+                      aria-label={label}
+                      rows={1}
+                      className={`min-h-[42px] w-full resize-none [overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] text-[#262626] outline-none [field-sizing:content] placeholder:text-[#A5A5A5] focus:bg-[#F2F2F2] ${
+                        href ? "pr-[44px]" : "pr-[15px]"
+                      }`}
+                    />
+                  ) : (
+                    <div
+                      className={`[overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] ${
+                        href ? "pr-[44px]" : "pr-[15px]"
+                      }`}
+                    >
+                      {href ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="break-all text-[#262626] underline-offset-2 group-hover/link:underline"
+                        >
+                          {text}
+                        </a>
+                      ) : (
+                        <span className={text ? "text-[#262626]" : "text-[#A5A5A5]"}>{text || "—"}</span>
+                      )}
+                    </div>
+                  )}
+
+                  {href && <OpenLinkButton href={href} position="right-[7px] top-[7px]" />}
+                </div>
+              </DetailSection>
+            );
+          })}
         </div>
       </div>
     </>

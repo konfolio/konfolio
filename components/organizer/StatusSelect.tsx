@@ -4,18 +4,54 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { Pencil, Plus } from "lucide-react";
 import ArrowDown from "@/components/icons/ArrowDown";
+import { HIGHLIGHT_COLORS, type HighlightColor } from "./highlightColors";
 
 export type StatusOption = { key: string; label: string; color: string };
 
+const GREY: HighlightColor = { key: "grey", label: "Grey", swatch: "#C9C9C9", tint: "#E9E9E9" };
+
+/** Colors a status label can use: grey plus the row highlight colors */
+const STATUS_COLORS: HighlightColor[] = [GREY, ...HIGHLIGHT_COLORS];
+const tintOf = (key: string) => STATUS_COLORS.find((c) => c.key === key)!.tint;
+
+const hexToRgb = (hex: string) => {
+  let h = hex.replace("#", "");
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+/** Closest palette color to any hex (old saved colors included) */
+function nearestColor(color: string): HighlightColor {
+  if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) return GREY;
+  const [r, g, b] = hexToRgb(color);
+  let best = GREY;
+  let bestD = Infinity;
+  for (const c of STATUS_COLORS) {
+    const [r2, g2, b2] = hexToRgb(c.tint);
+    const d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2;
+    if (d < bestD) {
+      best = c;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Swatch border in the same hue, like the color picker's swatches */
+function borderFor(color: string) {
+  return `color-mix(in srgb, ${nearestColor(color).swatch} 50%, ${color})`;
+}
+
 export const DEFAULT_STATUS_OPTIONS: StatusOption[] = [
-  { key: "pending", label: "Pending", color: "#E9E9E9" },
-  { key: "rejected", label: "Reject", color: "#FFE3E3" },
-  { key: "waitlist", label: "Waitlist", color: "#FFEBD6" },
-  { key: "accepted", label: "Accept", color: "#DDF5DD" },
-  { key: "declined", label: "Decline", color: "#E9E9E9" },
+  { key: "pending", label: "Pending", color: tintOf("grey") },
+  { key: "accepted", label: "Accept", color: tintOf("green") },
+  { key: "rejected", label: "Reject", color: tintOf("red") },
+  { key: "waitlist", label: "Waitlist", color: tintOf("orange") },
+  { key: "declined", label: "Declined", color: tintOf("grey") },
 ];
 
-const NEW_LABEL_COLOR = "#E9E9E9";
+const NEW_LABEL_COLOR = GREY.tint;
 const SYNC_EVENT = "konfolio-status-options";
 
 /** Per-form status labels, kept in sync across every StatusSelect on the page */
@@ -27,7 +63,9 @@ export function useStatusOptions(formId: string) {
     const load = () => {
       try {
         const raw = localStorage.getItem(storageKey);
-        setOptions(raw ? JSON.parse(raw) : DEFAULT_STATUS_OPTIONS);
+        const saved: StatusOption[] = raw ? JSON.parse(raw) : DEFAULT_STATUS_OPTIONS;
+        // Older saved colors (from before the palette) snap to the nearest palette color
+        setOptions(saved.map((o) => ({ ...o, color: nearestColor(o.color).tint })));
       } catch {
         setOptions(DEFAULT_STATUS_OPTIONS);
       }
@@ -59,7 +97,13 @@ export function useStatusOptions(formId: string) {
 }
 
 function Dot({ color }: { color: string }) {
-  return <span aria-hidden className="h-[14px] w-[14px] shrink-0 rounded-full" style={{ backgroundColor: color }} />;
+  return (
+    <span
+      aria-hidden
+      className="h-[14px] w-[14px] shrink-0 rounded-full border"
+      style={{ backgroundColor: color, borderColor: borderFor(color) }}
+    />
+  );
 }
 
 export default function StatusSelect({
@@ -86,6 +130,8 @@ export default function StatusSelect({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<StatusOption[]>([]);
   const [newKey, setNewKey] = useState<string | null>(null);
+  /** Which label's color picker is open (edit mode only) */
+  const [colorFor, setColorFor] = useState<string | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
 
   const current = options.find((o) => o.key === value);
@@ -94,6 +140,7 @@ export default function StatusSelect({
   const close = () => {
     setOpen(false);
     setEditing(false);
+    setColorFor(null);
     setPos(null);
   };
 
@@ -152,6 +199,11 @@ export default function StatusSelect({
     setNewKey(key);
   };
 
+  const setDraftColor = (key: string, color: string) => {
+    setDraft((d) => d.map((x) => (x.key === key ? { ...x, color } : x)));
+    setColorFor(null);
+  };
+
   const moveTo = (to: number) => {
     const from = dragIndex.current;
     if (from === null || from === to) return;
@@ -170,6 +222,7 @@ export default function StatusSelect({
       .filter((o) => o.label);
     onSaveOptions(cleaned);
     setEditing(false);
+    setColorFor(null);
     setNewKey(null);
   };
 
@@ -185,10 +238,11 @@ export default function StatusSelect({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => (open ? close() : setOpen(true))}
-        className={`flex h-[26px] items-center justify-between gap-[8px] rounded-full bg-[#EDEDED] pl-[15px] pr-[14px] text-[#262626] outline-none disabled:opacity-60 ${className}`}
+        style={{ backgroundColor: current?.color ?? GREY.tint }}
+        className={`flex h-[26px] items-center justify-between gap-[8px] rounded-full pl-[15px] pr-[14px] text-[#262626] outline-none transition-colors disabled:opacity-60 ${className}`}
       >
         <span className="truncate">{current?.label ?? value}</span>
-        <ArrowDown className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+        <ArrowDown className={`shrink-0 text-black/40 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open &&
@@ -205,22 +259,71 @@ export default function StatusSelect({
               width: pos?.width,
               visibility: pos ? "visible" : "hidden",
             }}
-            className={`z-[1000] rounded-[15px] bg-white px-[10px] py-[8px] font-inter shadow-[0_4px_25px_rgba(0,0,0,0.08)] ${className.replace(/\bw-\S+/g, "")}`}
+            className={`z-[1000] rounded-[15px] bg-white px-[10px] py-[8px] font-inter shadow-[0_4px_25px_rgba(0,0,0,0.08)] ${className.replace(/(^|\s)(min-|max-)?w-\S+/g, "$1")}`}
           >
             {list.map((o, i) =>
               editing ? (
                 <div
                   key={o.key}
-                  draggable
+                  // Not draggable while its color picker is open, so picking a color can't start a drag
+                  draggable={colorFor !== o.key}
                   onDragStart={() => (dragIndex.current = i)}
                   onDragOver={(e) => {
                     e.preventDefault();
                     moveTo(i);
                   }}
                   onDragEnd={() => (dragIndex.current = null)}
-                  className={`${rowClass} cursor-grab active:cursor-grabbing hover:bg-[#F7F7F7]`}
+                  className={`${rowClass} relative cursor-grab active:cursor-grabbing hover:bg-[#F7F7F7]`}
                 >
-                  <Dot color={o.color} />
+                  {/* Swatch: hover (or click) opens the color picker to the left */}
+                  <span
+                    className="flex shrink-0"
+                    onMouseEnter={() => setColorFor(o.key)}
+                    onMouseLeave={() => setColorFor((k) => (k === o.key ? null : k))}
+                  >
+                    <button
+                      type="button"
+                      aria-label={`Change color for ${o.label || "label"}`}
+                      aria-haspopup="listbox"
+                      aria-expanded={colorFor === o.key}
+                      onClick={() => setColorFor((k) => (k === o.key ? null : o.key))}
+                      className="flex cursor-pointer rounded-full transition-transform hover:scale-110"
+                    >
+                      <Dot color={o.color} />
+                    </button>
+
+                    {colorFor === o.key && (
+                      <div
+                        role="listbox"
+                        aria-label={`Color for ${o.label || "label"}`}
+                        // The ::before strip bridges the gap back to the swatch so the picker stays open while the cursor crosses it
+                        className="absolute right-full top-[-8px] mr-[18px] w-[140px] cursor-default rounded-[15px] bg-white p-[6px] shadow-[0_4px_25px_rgba(0,0,0,0.08)] before:absolute before:left-full before:top-0 before:h-[52px] before:w-[28px] before:content-['']"
+                      >
+                        {STATUS_COLORS.map((c) => {
+                          const selected = o.color.toLowerCase() === c.tint.toLowerCase();
+                          return (
+                            <button
+                              key={c.key}
+                              type="button"
+                              role="option"
+                              aria-selected={selected}
+                              onClick={() => setDraftColor(o.key, c.tint)}
+                              className={`flex h-[32px] w-full items-center gap-[10px] rounded-[8px] px-[10px] text-left text-[#262626] hover:bg-[#F7F7F7] ${
+                                selected ? "bg-[#F7F7F7]" : ""
+                              }`}
+                            >
+                              <span
+                                className="h-3 w-3 shrink-0 rounded-full border"
+                                style={{ backgroundColor: c.tint, borderColor: borderFor(c.tint) }}
+                              />
+                              {c.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </span>
+
                   <input
                     value={o.label}
                     autoFocus={o.key === newKey}
@@ -268,7 +371,7 @@ export default function StatusSelect({
                 </button>
               </>
             ) : (
-              <button type="button" onClick={startEdit} className={`${rowClass} !text-[#A5A5A5] hover:bg-[#F7F7F7]`}>
+              <button type="button" onClick={startEdit} className={`${rowClass} hover:bg-[#F7F7F7]`}>
                 <Pencil size={15} strokeWidth={1.5} className="shrink-0 text-[#262626]" />
                 Edit
               </button>
