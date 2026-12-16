@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { inknut } from "@/app/fonts";
 import { supabase } from "@/lib/supabase/browser";
 import Image from "next/image";
 
@@ -43,8 +42,8 @@ function NavItem({
           ${widthClass}
           h-[12px]
           flex items-center justify-center
-          text-[17px]
-          leading-[21px]
+          text-[16px]
+          leading-[15px]
           text-[#262626]
           whitespace-nowrap
           ${active ? "font-semibold" : "font-normal hover:font-semibold"}
@@ -57,12 +56,38 @@ function NavItem({
         className={`
           ${widthClass}
           h-0
-          border border-[#262626]
+          border-t border-[#262626]
           self-stretch
           ${active ? "opacity-100" : "opacity-0"}
         `}
       />
     </Link>
+  );
+}
+
+function SupportLink() {
+  return (
+    <a
+      href={supportEmail}
+      className="hidden lg:flex flex-col items-start pt-[6px] gap-[6px] w-[65px] h-[24px]"
+    >
+      <span
+        className="
+          w-[65px]
+          h-[12px]
+          flex items-center justify-center
+          text-[16px]
+          leading-[19px]
+          text-[#262626]
+          whitespace-nowrap
+          font-normal hover:font-semibold
+        "
+      >
+        Support
+      </span>
+
+      <span className="w-[65px] h-0 border-t border-[#262626] self-stretch opacity-0" />
+    </a>
   );
 }
 
@@ -193,16 +218,18 @@ export default function Navbar() {
 
   return (
     <nav className="w-full h-[61px] bg-white">
-      <div className="h-full px-[25px] sm:px-10 lg:px-[150px] pt-[15px] pb-[10px] flex items-center">
+      <div className="h-full px-[25px] sm:px-10 lg:px-[150px] pt-[16px] pb-[10px] flex items-center">
         <div className="w-full max-w-[1212px] h-[36px] mx-auto flex items-center justify-between">
           {/* LEFT GROUP */}
           <div className="flex items-center gap-[18px] lg:gap-[50px]">
-            <Link href="/" className="flex items-center">
-              <span
-                className={`${inknut.className} text-[18.12px] leading-[100%] tracking-[-0.02em] font-semibold text-[#262626]`}
-              >
-                konfolio
-              </span>
+            <Link href="/" className="flex items-center" aria-label="konfolio home">
+              <Image
+                src="/favicon.svg"
+                alt="konfolio"
+                width={32}
+                height={32}
+                priority
+              />
             </Link>
 
             {showSignedInUI ? (
@@ -233,42 +260,19 @@ export default function Navbar() {
                   widthClass="w-[70px]"
                 />
 
-                <a
-                  href={supportEmail}
-                  className="hidden lg:flex flex-col items-start pt-[6px] gap-[6px] w-[65px] h-[24px]"
-                >
-                  <span
-                    className="
-                      w-[65px]
-                      h-[12px]
-                      flex items-center justify-center
-                      text-[17px]
-                      leading-[21px]
-                      text-[#262626]
-                      whitespace-nowrap
-                      font-normal hover:font-semibold
-                    "
-                  >
-                    Support
-                  </span>
-
-                  <span className="w-[65px] h-0 border border-[#262626] self-stretch opacity-0" />
-                </a>
+                <SupportLink />
               </>
             ) : showSignedOutUI ? (
-              <NavItem
-                href="/explore"
-                label="Explore"
-                active={isExploreActive}
-                widthClass="w-[62px]"
-              />
-            ) : showSignedOutUI ? (
-              <NavItem
-                href="/upgrade"
-                label="Upgrade"
-                active={isUpgradeActive}
-                widthClass="w-[72px]"
-              />
+              <>
+                <NavItem
+                  href="/explore"
+                  label="Explore"
+                  active={isExploreActive}
+                  widthClass="w-[62px]"
+                />
+
+                <SupportLink />
+              </>
             ) : (
               // authUnknown: render placeholders so nothing flashes to signed-out version
               <div className="hidden lg:flex items-center gap-[50px]">
@@ -285,48 +289,23 @@ export default function Navbar() {
               hideAccountOnDashboardRoot ? null : (
                 <Link
                   href="/my-forms"
-                  className="
-                    hidden lg:flex
-                    items-center justify-end
-                    gap-[10px]
-                    h-[35px]
-                  "
+                  className="hidden lg:flex items-center justify-end gap-[10px] h-[32px]"
                 >
-                  <span
-                    className="
-                      w-[35px] h-[35px]
-                      rounded-full
-                      overflow-hidden
-                      bg-[#EDEDED]
-                      flex items-center justify-center
-                      flex-shrink-0
-                    "
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <span className="w-[32px] h-[32px] rounded-full overflow-hidden bg-[#EDEDED] flex items-center justify-center flex-shrink-0">
                     {profileImageUrl ? (
                       <Image
                         src={profileImageUrl}
                         alt="Profile"
                         className="w-full h-full object-cover"
-                        width={35}
-                        height={35}
+                        width={32}
+                        height={32}
                       />
                     ) : (
-                      <span className="text-[12px] font-inter text-[#262626]">
-                        {initials}
-                      </span>
+                      <span className="text-[12px] font-inter text-[#262626]">{initials}</span>
                     )}
                   </span>
 
-                  <span
-                    className="
-                      font-inter font-normal
-                      text-[17px] leading-[140%]
-                      text-[#262626]
-                      text-right
-                      whitespace-nowrap
-                    "
-                  >
+                  <span className="font-inter font-normal text-[16px] leading-[140%] text-[#262626] text-right whitespace-nowrap">
                     {displayName || "Account"}
                   </span>
                 </Link>
@@ -338,7 +317,7 @@ export default function Navbar() {
                   hidden lg:flex
                   h-[24px]
                   items-center justify-center
-                  text-[17px] leading-[140%]
+                  text-[16px] leading-[140%]
                   font-normal text-center
                   text-[#262626]
                   whitespace-nowrap
@@ -360,7 +339,7 @@ export default function Navbar() {
                 flex lg:hidden
                 h-[24px]
                 items-center justify-center
-                text-[17px] leading-[140%]
+                text-[16px] leading-[140%]
                 font-normal text-center
                 text-[#262626]
                 whitespace-nowrap
