@@ -198,7 +198,7 @@ export default function OrganizerFormHeader({
   const hasActiveFilters = activeChips.length > 0 || order !== "time_submitted";
 
   return (
-    <div className="relative z-10 shrink-0 pb-[20px] pt-[24px] font-inter text-[#262626]">
+    <div className="relative z-10 shrink-0 pb-[15px] pt-[10px] font-inter text-[#262626]">
       <div className="flex items-center justify-between gap-6">
         <div className="flex min-w-0 items-center gap-[16px] self-end">
           <button
@@ -234,7 +234,7 @@ export default function OrganizerFormHeader({
           </div>
 
           {/* Form status, count, edit link */}
-          <div className="ml-[8px] flex shrink-0 items-center gap-[20px] whitespace-nowrap text-[14px] leading-[1.4]">
+          <div className="ml-[8px] flex shrink-0 items-center gap-[20px] self-end whitespace-nowrap text-[14px] leading-[17.6px]">
             <span className="flex items-center gap-[8px]">
               <span className={`h-[8px] w-[8px] rounded-full ${statusDotColor(form?.status)}`} />
               {loading ? "Loading..." : prettyStatus(form?.status)}

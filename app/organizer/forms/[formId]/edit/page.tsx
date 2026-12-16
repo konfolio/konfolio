@@ -267,6 +267,22 @@ const autoGrow = (el: HTMLTextAreaElement | null) => {
 };
 
 /* ---------- Page ---------- */
+function prettyStatus(status?: string | null) {
+  if (!status) return "Draft";
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function statusDotColor(status?: string | null) {
+  switch (status) {
+    case "receiving":
+      return "bg-[#14B814]";
+    case "closed":
+      return "bg-rose-500";
+    default:
+      return "bg-zinc-400";
+  }
+}
+
 export default function EditOrganizerFormPage() {
   const params = useParams();
   const formId = params.formId as string;
@@ -828,15 +844,16 @@ export default function EditOrganizerFormPage() {
     setUploadingImage(true);
     try {
       const { supabase } = await import("@/lib/supabase/browser");
-      const ext = file.name.split(".").pop();
-      const path = `form-covers/${formId}.${ext}`;
+      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const path = `form-covers/${formId}/cover.${ext}`;
       const { error: uploadErr } = await supabase.storage
         .from("konfolio-images")
         .upload(path, file, { upsert: true });
       if (uploadErr) throw uploadErr;
       const { data } = supabase.storage.from("konfolio-images").getPublicUrl(path);
-      setCoverImageUrl(data.publicUrl);
-      await saveFormMeta({ cover_image_url: data.publicUrl });
+      const url = `${data.publicUrl}?v=${Date.now()}`;
+      setCoverImageUrl(url);
+      await saveFormMeta({ cover_image_url: url });
     } catch (err) {
       console.error("Image upload failed:", err);
     } finally {
@@ -961,34 +978,43 @@ export default function EditOrganizerFormPage() {
         <Navbar />
 
         {/* Header */}
-        <div className="px-[25px] pt-[30px] sm:px-10 lg:px-[150px]">
-          <div className="mx-auto flex w-full max-w-[1212px] flex-wrap items-start justify-between gap-4">
-            <div className="flex flex-col gap-[6px]">
-              <div className="flex items-center gap-[12px] font-inter text-[20px] leading-[140%] text-[#262626]">
-                <Link href={`/organizer/forms/${formId}`} aria-label="Back to applications" className="hover:opacity-70">
-                  <ArrowLeft className="h-6 w-6" strokeWidth={1.5} />
-                </Link>
-                <Link href={`/organizer/forms/${formId}`} className="hover:opacity-70">
+        <div className="px-[25px] pt-[15px] sm:px-10 lg:px-[150px]">
+          <div className="mx-auto flex w-full max-w-[1212px] flex-wrap items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-[16px] font-inter text-[#262626]">
+              <Link
+                href={`/organizer/forms/${formId}`}
+                aria-label="Back to applications"
+                className="shrink-0 hover:opacity-70"
+              >
+                <ArrowLeft size={24} strokeWidth={1.5} />
+              </Link>
+
+              {/* Title (truncates first when space runs out) */}
+              <div className="flex min-w-0 items-center gap-[16px] text-[18px] leading-[1.4]">
+                <Link
+                  href={`/organizer/forms/${formId}`}
+                  title={formData?.title ?? undefined}
+                  className="min-w-0 shrink truncate hover:opacity-70"
+                >
                   {formData?.title ?? "Untitled Form"}
                 </Link>
                 <span aria-hidden="true">/</span>
-                <span>Edit Form</span>
+                <span className="shrink-0">Edit Form</span>
               </div>
-              <div className="flex items-center gap-[15px] pl-[36px] font-inter text-[13px] text-[#A5A5A5]">
-                <span className="flex items-center gap-[5px] text-[#262626]">
-                  <span
-                    className={`h-[7px] w-[7px] rounded-full ${formData?.status === "receiving" ? "bg-[#14B814]" : "bg-[#A5A5A5]"
-                      }`}
-                  />
-                  <span className="capitalize">{formData?.status ?? "draft"}</span>
+
+              {/* Form status, count, edit link */}
+              <div className="ml-[8px] flex shrink-0 items-center gap-[20px] self-end whitespace-nowrap text-[14px] leading-[1.4]">
+                <span className="flex items-center gap-[8px]">
+                  <span className={`h-[8px] w-[8px] rounded-full ${statusDotColor(formData?.status)}`} />
+                  {prettyStatus(formData?.status)}
                 </span>
-                <span>
+                <span className="text-[#A5A5A5]">
                   {appCount} application{appCount === 1 ? "" : "s"}
                 </span>
-                <span aria-current="page" className="underline">
+                <span aria-current="page" className="text-[#A5A5A5] underline underline-offset-[3px]">
                   Edit Form
                 </span>
-                {saving && <span>Saving…</span>}
+                {saving && <span className="text-[#A5A5A5]">Saving…</span>}
               </div>
             </div>
 
@@ -1019,7 +1045,7 @@ export default function EditOrganizerFormPage() {
               <button
                 type="button"
                 onClick={() => setSetLimitOpen(true)}
-                className="h-[34px] w-[150px] cursor-pointer rounded-full border border-[#262626] font-inter text-[15px] text-[#262626] transition-colors hover:bg-black/5"
+                className="h-[30px] w-[130px] cursor-pointer rounded-full border border-[#262626] font-inter text-[14px] text-[#262626] transition-colors hover:bg-black/5"
               >
                 Set Limit
               </button>
@@ -1027,7 +1053,7 @@ export default function EditOrganizerFormPage() {
                 type="button"
                 onClick={handlePublish}
                 disabled={publishing}
-                className="h-[34px] w-[150px] cursor-pointer rounded-full bg-[#262626] font-inter text-[15px] text-white transition-colors hover:bg-black disabled:opacity-50"
+                className="h-[30px] w-[130px] cursor-pointer rounded-full bg-[#262626] font-inter text-[14px] text-white transition-colors hover:bg-black disabled:opacity-50"
               >
                 {publishing ? "Publishing…" : "Publish"}
               </button>
@@ -1037,9 +1063,9 @@ export default function EditOrganizerFormPage() {
                 disabled={!formData || openingPreview || publishing || uploadingImage}
                 aria-label={openingPreview ? "Opening form preview" : "Preview form in a new tab"}
                 title="Preview form"
-                className="flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full border border-[#262626] hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-full border border-[#262626] hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <path
                     d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8A1.5 1.5 0 0 0 13 12.5V10M10 2h4m0 0v4m0-4L6.5 9.5"
                     stroke="#262626"
