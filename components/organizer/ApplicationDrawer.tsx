@@ -10,7 +10,8 @@ import {
   type ReactNode,
 } from "react";
 import { Check, Copy, ExternalLink, MapPin } from "lucide-react";
-import { AppRow, Field, formatTimeSubmitted, linkHref, OpenLinkButton } from "./ApplicationsTable";
+import type { AppRow, Field } from "./ApplicationsTable";
+import { formatTimeSubmitted, linkHref, OpenLinkButton } from "./tableCells";
 import type { PortfolioHeaderControls } from "./OrganizerFormHeader";
 import ApplicantsExpand from "./ApplicantsExpand";
 import { stripHtml } from "@/components/forms/RichText";
@@ -34,15 +35,15 @@ const SOCIAL_ICONS: {
   key: SocialKey;
   Icon: React.ComponentType<{ className?: string }>;
 }[] = [
-    { key: "website", Icon: HomeIcon },
-    { key: "instagram", Icon: InstagramIcon },
-    { key: "x", Icon: XIcon },
-    { key: "bluesky", Icon: BlueskyIcon },
-    { key: "tumblr", Icon: TumblrIcon },
-    { key: "facebook", Icon: FacebookIcon },
-    { key: "pixiv", Icon: PixivIcon },
-    { key: "shop", Icon: ShopIcon },
-  ];
+  { key: "website", Icon: HomeIcon },
+  { key: "instagram", Icon: InstagramIcon },
+  { key: "x", Icon: XIcon },
+  { key: "bluesky", Icon: BlueskyIcon },
+  { key: "tumblr", Icon: TumblrIcon },
+  { key: "facebook", Icon: FacebookIcon },
+  { key: "pixiv", Icon: PixivIcon },
+  { key: "shop", Icon: ShopIcon },
+];
 
 const OTHER_STATUS_LABELS: Record<AppRow["status"], string> = {
   accepted: "Accept",
@@ -70,10 +71,12 @@ const WINDOW = 2;
 const PEEK = 38;
 const GAP = 35;
 const TOP_PAD = 20;
-const DURATION = 700;
+const DURATION = 350;
+/** Minimum time between page moves */
+const COOLDOWN = 500;
 /** fullPage.js default easing */
 const EASING = "cubic-bezier(0.645, 0.045, 0.355, 1)";
-/** Wheel events closer together than this belong to one gesture (incl. trackpad momentum) */
+/** A pause this long between wheel events ends a gesture */
 const WHEEL_GESTURE_GAP = 200;
 const SWIPE_MIN = 50;
 
@@ -167,7 +170,7 @@ export default function ApplicationDrawer({
 
   useEffect(() => () => window.clearTimeout(unlockTimer.current), []);
 
-  /** Moves to an applicant; ignored mid-animation unless forced (buttons, picker) */
+  /** Moves to an applicant; ignored during the cooldown unless forced (buttons, picker) */
   const goTo = useCallback(
     (i: number, force = false) => {
       const next = Math.max(0, Math.min(i, feed.length - 1));
@@ -176,42 +179,54 @@ export default function ApplicationDrawer({
       window.clearTimeout(unlockTimer.current);
       unlockTimer.current = window.setTimeout(() => {
         animating.current = false;
-      }, reducedMotion ? 0 : DURATION);
+      }, COOLDOWN);
       indexRef.current = next;
       setCurrentIndex(next);
       return true;
     },
-    [feed.length, reducedMotion],
+    [feed.length],
   );
 
-  // Wheel / trackpad: move only while the user is actively pushing (fullPage.js's method, hardened)
+  // Wheel / trackpad: one move per gesture; a new flick can move again after COOLDOWN
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-    const speeds: number[] = [];
+    let armed = true; // a real pause happened since the last move
+    let idleTimer: number | undefined;
     let lastWheel = 0;
-    let released = true; // no move made yet in this burst
-    let panelScrolled = false; // this burst scrolled the details panel
+    let lastMove = -Infinity;
+    let lastAbs = 0;
+    let peak = 0; // biggest delta since the last move
+    let faded = false; // the last move's momentum has died down
+    let steady = 0; // events in a row arriving at a normal rate (not batched by lag)
+    let panelScrolled = false; // this gesture scrolled the details panel
 
-    const average = (n: number) => {
-      const recent = speeds.slice(-n);
-      return recent.reduce((sum, v) => sum + v, 0) / recent.length;
+    /** Re-arms after a real pause; a late timer means the page lagged, so it checks again */
+    const armWhenIdle = () => {
+      window.clearTimeout(idleTimer);
+      const due = performance.now() + WHEEL_GESTURE_GAP;
+      idleTimer = window.setTimeout(() => {
+        if (performance.now() - due > 50) return armWhenIdle();
+        armed = true;
+        panelScrolled = false;
+      }, WHEEL_GESTURE_GAP);
     };
 
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const dir = Math.sign(e.deltaY);
+      const abs = Math.abs(e.deltaY);
       const now = performance.now();
 
-      // A pause ends the burst
-      if (now - lastWheel > WHEEL_GESTURE_GAP) {
-        speeds.length = 0;
-        released = true;
-        panelScrolled = false;
-      }
+      armWhenIdle();
+      steady = now - lastWheel < 50 ? steady + 1 : 0;
       lastWheel = now;
-      speeds.push(Math.abs(e.deltaY));
-      if (speeds.length > 150) speeds.shift();
+
+      // Momentum falls off after a flick; a new flick jumps back up
+      peak = Math.max(peak, abs);
+      if (abs <= peak * 0.3) faded = true;
+      const rising = abs >= lastAbs * 2 && abs >= 20;
+      lastAbs = abs;
 
       // Only the active applicant's details panel scrolls first
       const details = detailsPanelOf(e.target);
@@ -229,15 +244,25 @@ export default function ApplicationDrawer({
 
       e.preventDefault();
 
-      const recent = average(10);
-      const older = average(70);
-      // First move: any push. Further moves in the same burst: only a clear new push, never a flat or fading tail
-      const pushing = released ? recent >= older : recent > older * 1.3 && recent > 6;
-      if (pushing && goTo(indexRef.current + dir)) released = false;
+      if (now - lastMove < COOLDOWN) return;
+
+      // A new flick on top of fading momentum, trusted only when events arrive smoothly
+      const newFlick = faded && rising && steady >= 3;
+      if (!armed && !newFlick) return;
+
+      if (goTo(indexRef.current + dir)) {
+        lastMove = now;
+        armed = false;
+        peak = abs;
+        faded = false;
+      }
     };
 
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    return () => {
+      window.clearTimeout(idleTimer);
+      el.removeEventListener("wheel", onWheel);
+    };
   }, [goTo]);
 
   // Touch: swipe up/down
@@ -400,8 +425,9 @@ export default function ApplicationDrawer({
                 aria-hidden={!active}
                 onClick={active ? undefined : () => goTo(i, true)}
                 style={{ height: sectionH }}
-                className={`shrink-0 transition-[filter,opacity] duration-700 ${active ? "" : "cursor-pointer opacity-60 blur-[3px]"
-                  }`}
+                className={`shrink-0 transition-[filter,opacity] duration-[350ms] ${
+                  active ? "" : "cursor-pointer opacity-60 blur-[3px]"
+                }`}
               >
                 <div
                   className={`flex h-full w-full flex-col gap-[10px] md:flex-row md:justify-center ${active ? "" : "pointer-events-none"}`}
@@ -511,8 +537,9 @@ function ApplicationPortfolio({ app }: { app: AppRow }) {
               tabIndex={-1}
               aria-hidden="true"
               scrolling="no"
-              className={`pointer-events-none block h-full w-full border-0 transition-opacity duration-300 ${rendered ? "opacity-100" : "opacity-0"
-                }`}
+              className={`pointer-events-none block h-full w-full border-0 transition-opacity duration-300 ${
+                rendered ? "opacity-100" : "opacity-0"
+              }`}
             />
           ) : (
             <ExternalPortfolioCard app={app} />
@@ -754,7 +781,6 @@ function ApplicationFeedItem({
     ? [...fields].sort((a, b) => a.sort_order - b.sort_order)
     : Object.keys(answers).map((key) => ({ id: key, field_key: key, label: key.replace(/_/g, " ") }));
 
-
   return (
     <>
       <ApplicationPortfolio app={app} />
@@ -861,8 +887,9 @@ function ApplicationFeedItem({
                       {a.formTitle ?? "Untitled Form"}
                     </span>
                     <span
-                      className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending
-                        }`}
+                      className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${
+                        OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending
+                      }`}
                     >
                       {OTHER_STATUS_LABELS[a.status] ?? a.status}
                     </span>

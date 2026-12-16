@@ -249,7 +249,7 @@ export default function OrganizerFormHeader({
   const hasActiveFilters = activeChips.length > 0 || order !== "time_submitted";
 
   return (
-    <div className="relative z-10 shrink-0 pb-[20px] pt-[24px] font-inter text-[#262626]">
+    <div className="relative z-10 shrink-0 pb-[15px] pt-[10px] font-inter text-[#262626]">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex w-full min-w-0 flex-wrap items-center gap-x-[16px] gap-y-[8px] self-end lg:w-auto lg:flex-1 lg:flex-nowrap">
           <button

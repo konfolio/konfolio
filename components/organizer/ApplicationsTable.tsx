@@ -34,6 +34,18 @@ import {
   COLUMNS_SYNC_EVENT,
   useAnswerOverrides,
 } from "./answerOverrides";
+import {
+  cellClass,
+  cellText,
+  EditableAnswer,
+  EditableNotes,
+  formatTimeSubmitted,
+  linkHref,
+  OpenLinkButton,
+} from "./tableCells";
+
+// Kept so older imports from "./ApplicationsTable" keep working
+export { formatTimeSubmitted, linkHref, OpenLinkButton } from "./tableCells";
 
 export type Field = {
   id: string;
@@ -108,9 +120,8 @@ type ColumnConfig = {
   options?: string[];
 };
 
-/** Questions, built-ins and dropdowns start locked; Notes and dividers stay editable */
-const defaultLocked = (kind: ColumnKind) =>
-  kind === "field" || kind === "builtin" || kind === "dropdown";
+/** Questions and dropdowns start locked; Notes and dividers stay editable (built-ins: see LOCKED_BY_DEFAULT_BUILTINS) */
+const defaultLocked = (kind: ColumnKind) => kind === "field" || kind === "dropdown";
 
 /** Questions that start unlocked (organizers commonly edit these answers) */
 const UNLOCKED_QUESTIONS = [/partner/i];
@@ -130,8 +141,11 @@ const BUILTIN_COLUMNS: { key: BuiltinKey; label: string; width: number }[] = [
   { key: "konfolio", label: "Konfolio", width: 140 },
 ];
 
-/** Built-ins the organizer edits directly; these start unlocked */
+/** Built-ins the organizer edits directly (and can delete) */
 const EDITABLE_BUILTINS = new Set<BuiltinKey>(["notes", "status"]);
+
+/** Built-ins that start locked (everything else starts unlocked) */
+const LOCKED_BY_DEFAULT_BUILTINS = new Set<BuiltinKey>(["konfolio"]);
 
 /** Original profile built-ins can only be hidden; Notes/Status and any copies can be deleted */
 const isUndeletable = (c: ColumnConfig) =>
@@ -154,21 +168,17 @@ function withBuiltins(cols: ColumnConfig[], labels: Record<string, string> = {})
     builtinKey: b.key,
     label: labels[b.key] ?? b.label,
     hidden: false,
-    locked: !EDITABLE_BUILTINS.has(b.key),
+    locked: LOCKED_BY_DEFAULT_BUILTINS.has(b.key),
   }));
   return [...missing, ...cols];
 }
 
-const cellText = "line-clamp-3 break-words leading-[18px]";
-/** Empty answers ("—") in grey, real answers in black */
-const cellClass = (value: string) =>
-  `${cellText} ${value === "—" ? "text-[#a5a5a5]" : "text-[#262626]"}`;
 const thHover =
   "hover:rounded-[5px] hover:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] has-[[role=separator]:hover]:!rounded-none has-[[role=separator]:hover]:![background-image:none]";
 
 /** Column ⋯ menu, right-aligned under the ⋯ button */
 const menuPanel =
-  "absolute right-[12px] top-[43px] z-40 w-[190px] rounded-xl bg-white p-1 text-left font-normal shadow-[0_4px_25px_rgba(0,0,0,0.08)]";
+  "absolute right-[12px] top-[36px] z-40 w-[190px] rounded-xl bg-white p-1 text-left font-normal shadow-[0_4px_25px_rgba(0,0,0,0.08)]";
 const menuItem =
   "flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:hover:bg-transparent";
 
@@ -187,213 +197,6 @@ function uid() {
     return crypto.randomUUID();
   }
   return `col_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-}
-
-/** "Sep 7 2025 - 12:31PM" */
-export function formatTimeSubmitted(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  const date = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }).replace(",", "");
-  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "");
-  return `${date} - ${time}`;
-}
-
-/** Returns an openable URL if the answer is a single link, otherwise null */
-export function linkHref(value: string) {
-  const v = value.trim();
-  if (!v || /\s/.test(v)) return null;
-
-  // Already has a scheme
-  if (/^https?:\/\/[^\s/]+\.[^\s]+/i.test(v)) return v;
-
-  // Bare domain (with or without www.), optional path / query / hash
-  if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#:]\S*)?$/i.test(v)) {
-    return `https://${v}`;
-  }
-
-  return null;
-}
-
-/** Hover button that opens a link answer in a new tab */
-export function OpenLinkButton({
-  href,
-  position = "right-0 top-1/2 -translate-y-1/2",
-}: {
-  href: string;
-  /** Tailwind classes placing the button inside its `relative` parent */
-  position?: string;
-}) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={(e) => e.stopPropagation()}
-      aria-label="Open link in new tab"
-      title="Open in new tab"
-      tabIndex={-1}
-      className={`absolute ${position} grid h-7 w-7 place-items-center rounded-md border border-zinc-200 bg-white text-[#262626] opacity-0 shadow-sm transition-opacity hover:bg-zinc-50 group-hover/link:opacity-100`}
-    >
-      <ExternalLink size={16} strokeWidth={1.75} />
-    </a>
-  );
-}
-
-const MAX_ANSWER_H = 54; // 3 lines × 18px
-
-/** Unlocked answer: reads like a normal cell; click the text to edit */
-function EditableAnswer({
-  value,
-  label,
-  onChange,
-}: {
-  value: string;
-  label: string;
-  onChange: (value: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const ref = useRef<HTMLTextAreaElement>(null);
-
-  // Grow with the text up to 3 lines, then scroll
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_ANSWER_H)}px`;
-  }, [editing, value]);
-
-  if (editing) {
-    return (
-      <textarea
-        ref={ref}
-        autoFocus
-        rows={1}
-        value={value}
-        aria-label={label}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={() => setEditing(false)}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
-            e.preventDefault();
-            setEditing(false);
-          }
-        }}
-        className="block w-full resize-none overflow-y-auto bg-transparent p-0 text-[14px] leading-[18px] text-[#262626] outline-none"
-      />
-    );
-  }
-
-  const shown = value || "—";
-  const href = linkHref(shown);
-  return (
-    <div className="group/link relative">
-      <div
-        role="button"
-        tabIndex={0}
-        aria-label={`Edit ${label}`}
-        title="Click to edit"
-        onClick={(e) => {
-          e.stopPropagation();
-          setEditing(true);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            setEditing(true);
-          }
-        }}
-        className={`${cellClass(shown)} w-fit max-w-full cursor-text focus-visible:bg-black/5 focus-visible:outline-none`}
-      >
-        {shown}
-      </div>
-      {href && <OpenLinkButton href={href} />}
-    </div>
-  );
-}
-
-/** Notes cell: click the text to edit; saves on Enter or click away, Escape cancels */
-function EditableNotes({
-  value,
-  label,
-  onSave,
-}: {
-  value: string;
-  label: string;
-  onSave: (value: string) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null); // null = not editing
-  const done = useRef(false);
-  const ref = useRef<HTMLTextAreaElement>(null);
-
-  // Grow with the text up to 3 lines, then scroll
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_ANSWER_H)}px`;
-  }, [draft]);
-
-  const start = () => {
-    done.current = false;
-    setDraft(value);
-  };
-
-  // Runs once per edit, even if blur also fires after Enter/Escape
-  const finish = (save: boolean) => {
-    if (done.current || draft === null) return;
-    done.current = true;
-    if (save && draft !== value) onSave(draft);
-    setDraft(null);
-  };
-
-  if (draft !== null) {
-    return (
-      <textarea
-        ref={ref}
-        autoFocus
-        rows={1}
-        value={draft}
-        aria-label={label}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => finish(true)}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            finish(false);
-          } else if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            finish(true);
-          }
-        }}
-        className="block w-full resize-none overflow-y-auto bg-transparent p-0 text-[14px] leading-[18px] text-[#262626] outline-none"
-      />
-    );
-  }
-
-  const shown = value || "—";
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`Edit ${label}`}
-      title="Click to edit"
-      onClick={(e) => {
-        e.stopPropagation();
-        start();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          start();
-        }
-      }}
-      className={`${cellClass(shown)} w-fit max-w-full cursor-text focus-visible:bg-black/5 focus-visible:outline-none`}
-    >
-      {shown}
-    </div>
-  );
 }
 
 /** choose an answer key by looking at form field labels/keys */
@@ -494,7 +297,7 @@ export default function ApplicationsTable({
     }
   }, [customValues, valuesStorageKey]);
 
-    /** Columns drawn in the table (removed ones stay in the saved layout only) */
+  /** Columns drawn in the table (removed ones stay in the saved layout only) */
   const shownColumns = useMemo(() => columns.filter((c) => !c.removed), [columns]);
   const removedColumns = useMemo(() => columns.filter((c) => c.removed), [columns]);
 
@@ -624,6 +427,15 @@ export default function ApplicationsTable({
     }
   }, [formId, timeHiddenStorageKey]);
 
+  useEffect(() => {
+    if (!timeHiddenHydrated.current) return;
+    try {
+      localStorage.setItem(timeHiddenStorageKey, timeHidden ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, [timeHidden, timeHiddenStorageKey]);
+
   // ---- Undo history: snapshot of everything the organizer can edit ----
   type TableSnapshot = {
     columns: ColumnConfig[];
@@ -663,15 +475,6 @@ export default function ApplicationsTable({
       },
     });
   }
-
-  useEffect(() => {
-    if (!timeHiddenHydrated.current) return;
-    try {
-      localStorage.setItem(timeHiddenStorageKey, timeHidden ? "1" : "0");
-    } catch {
-      // ignore storage errors
-    }
-  }, [timeHidden, timeHiddenStorageKey]);
 
   function setRowHighlight(appId: string, colorKey: string | null) {
     record();
@@ -791,7 +594,7 @@ export default function ApplicationsTable({
     shownColumns.reduce((sum, c) => sum + widthOf(c.id), 0) +
     ACTIONS_COL_W;
 
-  // ✅ Find the real answer keys for email/location based on your form definition
+  // Find the real answer keys for email/location based on the form definition
   const emailKey = useMemo(
     () => pickFieldKey(fields, [/email/i], ["email", "Email"]),
     [fields],
@@ -842,7 +645,7 @@ export default function ApplicationsTable({
         const answers = a.answers ?? {};
         const v =
           preferredField &&
-            Object.prototype.hasOwnProperty.call(answers, preferredField.id)
+          Object.prototype.hasOwnProperty.call(answers, preferredField.id)
             ? answers[preferredField.id]
             : answers[preferredField?.field_key ?? "preferred_name"];
         if (Array.isArray(v)) return v.join(", ");
@@ -1035,28 +838,33 @@ export default function ApplicationsTable({
   }
 
   function copyColumn(id: string) {
+    const source = columns.find((c) => c.id === id);
+    if (!source) return;
     record();
+    const copyId = uid();
+    const copy: ColumnConfig = {
+      ...source,
+      id: copyId,
+      label: `${source.label} (copy)`,
+      locked:
+        source.kind === "builtin"
+          ? LOCKED_BY_DEFAULT_BUILTINS.has(source.builtinKey as BuiltinKey)
+          : defaultLocked(source.kind),
+    };
     setColumns((prev) => {
       const idx = prev.findIndex((c) => c.id === id);
       if (idx === -1) return prev;
-      const source = prev[idx];
-      const copyId = uid();
-      const copy: ColumnConfig = {
-        ...source,
-        id: copyId,
-        label: `${source.label} (copy)`,
-        locked: defaultLocked(source.kind),
-      };
       const next = [...prev];
       next.splice(idx + 1, 0, copy);
-      if (source.kind === "notes" || source.kind === "dropdown") {
-        setCustomValues((prevValues) => ({
-          ...prevValues,
-          [copyId]: { ...(prevValues[source.id] ?? {}) },
-        }));
-      }
       return next;
     });
+    // Notes / dropdown copies start with the same values
+    if (source.kind === "notes" || source.kind === "dropdown") {
+      setCustomValues((prev) => ({
+        ...prev,
+        [copyId]: { ...(prev[source.id] ?? {}) },
+      }));
+    }
     setColumnMenuOpenId(null);
   }
 
@@ -1230,8 +1038,9 @@ export default function ApplicationsTable({
       aria-label={`${label} column options`}
       aria-expanded={columnMenuOpenId === id}
       onClick={() => setColumnMenuOpenId((prev) => (prev === id ? null : id))}
-      className={`absolute right-[12px] top-1/2 flex -translate-y-1/2 items-center rounded-full p-[2px] transition-opacity hover:bg-black/5 focus-visible:opacity-100 ${columnMenuOpenId === id ? "opacity-100" : "opacity-0 group-hover/th:opacity-100"
-        }`}
+      className={`absolute right-[12px] top-1/2 flex -translate-y-1/2 items-center rounded-full p-[2px] transition-opacity hover:bg-black/5 focus-visible:opacity-100 ${
+        columnMenuOpenId === id ? "opacity-100" : "opacity-0 group-hover/th:opacity-100"
+      }`}
     >
       <ThreeDotsIcon className="h-[18px] w-[18px]" />
     </button>
@@ -1250,8 +1059,9 @@ export default function ApplicationsTable({
           <div className="min-h-0 flex-1 overflow-auto">
             <table
               ref={tableRef}
-              className={`table-fixed border-separate border-spacing-0 text-[14px] ${resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
-                }`}
+              className={`table-fixed border-separate border-spacing-0 text-[14px] ${
+                resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
+              }`}
               style={{ width: tableWidth }}
             >
               <colgroup>
@@ -1265,8 +1075,8 @@ export default function ApplicationsTable({
               </colgroup>
 
               <thead className="sticky top-0 z-20 whitespace-nowrap">
-                <tr className="h-[52px] bg-[#F7F7F7] text-[#262626]">
-                  <th className={`sticky left-0 z-30 h-[52px] bg-[#F7F7F7] px-2 text-center font-normal text-[#A5A5A5] ${thHover}`}>
+                <tr className="h-[45px] bg-[#F7F7F7] text-[#262626]">
+                  <th className={`sticky left-0 z-30 h-[45px] bg-[#F7F7F7] px-2 text-center font-normal text-[#A5A5A5] ${thHover}`}>
                     <div data-num-cell className="inline-flex w-max items-center gap-[6px]">
                       <span>#</span>
                       {hiddenRowCount > 0 && (
@@ -1280,18 +1090,14 @@ export default function ApplicationsTable({
                           }
                           className="flex items-center gap-[2px] rounded-md px-1 text-[12px] text-black/40 hover:bg-zinc-100 hover:text-zinc-700"
                         >
-                          {showHiddenRows ? (
-                            <Eye size={13} />
-                          ) : (
-                            <EyeOff size={13} />
-                          )}
+                          {showHiddenRows ? <Eye size={13} /> : <EyeOff size={13} />}
                           {hiddenRowCount}
                         </button>
                       )}
                     </div>
                   </th>
                   {timeHidden ? (
-                    <th className={`h-[52px] px-0 text-center ${thHover}`}>
+                    <th className={`h-[45px] px-0 text-center ${thHover}`}>
                       <button
                         type="button"
                         aria-label="Show column Time Submitted"
@@ -1303,7 +1109,7 @@ export default function ApplicationsTable({
                       </button>
                     </th>
                   ) : (
-                    <th className={`group/th relative h-[52px] px-2 text-left font-normal ${thHover}`}>
+                    <th className={`group/th relative h-[45px] px-2 text-left font-normal ${thHover}`}>
                       <div
                         className={`flex min-w-0 items-center ${
                           columnMenuOpenId === "time" ? "pr-[26px]" : "group-hover/th:pr-[26px]"
@@ -1329,7 +1135,7 @@ export default function ApplicationsTable({
                   {shownColumns.map((c, colIndex) => {
                     if (c.hidden) {
                       return (
-                        <th key={c.id} className={`h-[52px] px-0 text-center ${thHover}`}>
+                        <th key={c.id} className={`h-[45px] px-0 text-center ${thHover}`}>
                           <button
                             type="button"
                             aria-label={`Show column ${c.label || "divider"}`}
@@ -1343,22 +1149,22 @@ export default function ApplicationsTable({
                       );
                     }
 
-                    // Konfolio has no editable content, so its lock doesn't block layout actions
-                    const layoutLocked =
-                      c.locked && !(c.kind === "builtin" && c.builtinKey === "konfolio");
+                    const isKonfolio = c.kind === "builtin" && c.builtinKey === "konfolio";
 
                     return (
                       <th
                         key={c.id}
-                        className={`group/th relative h-[52px] text-left font-normal ${thHover} ${c.kind === "divider" ? "group px-[10px]" : "px-2"
-                          }`}
+                        className={`group/th relative h-[45px] text-left font-normal ${thHover} ${
+                          c.kind === "divider" ? "group px-[10px]" : "px-2"
+                        }`}
                       >
                         {c.kind === "divider" ? (
                           <>
                             <span
                               aria-hidden
-                              className={`absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10 ${c.locked || viewOnly ? "" : "group-hover:invisible"
-                                }`}
+                              className={`absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10 ${
+                                c.locked || viewOnly ? "" : "group-hover:invisible"
+                              }`}
                             />
                             {!c.locked && !viewOnly && (
                               <button
@@ -1377,8 +1183,9 @@ export default function ApplicationsTable({
                         ) : (
                           <>
                             <div
-                              className={`flex min-w-0 items-center gap-[6px] ${columnMenuOpenId === c.id ? "pr-[26px]" : "group-hover/th:pr-[26px]"
-                                }`}
+                              className={`flex min-w-0 items-center gap-[6px] ${
+                                columnMenuOpenId === c.id ? "pr-[26px]" : "group-hover/th:pr-[26px]"
+                              }`}
                             >
                               <span className="truncate" title={c.label}>{c.label}</span>
                             </div>
@@ -1390,7 +1197,7 @@ export default function ApplicationsTable({
                           <div ref={columnMenuRef} className={menuPanel}>
                             <button
                               type="button"
-                              disabled={layoutLocked || viewOnly}
+                              disabled={c.locked || viewOnly}
                               onClick={() => startRename(c.id, c.label)}
                               className={menuItem}
                             >
@@ -1399,7 +1206,7 @@ export default function ApplicationsTable({
                             </button>
                             <button
                               type="button"
-                              disabled={layoutLocked}
+                              disabled={c.locked}
                               onClick={() => {
                                 toggleColumnHidden(c.id);
                                 setColumnMenuOpenId(null);
@@ -1424,7 +1231,7 @@ export default function ApplicationsTable({
                             </button>
                             <button
                               type="button"
-                              disabled={c.kind === "builtin" && c.builtinKey === "konfolio"}
+                              disabled={isKonfolio}
                               onClick={() => copyColumnValues(c)}
                               className={menuItem}
                             >
@@ -1433,7 +1240,7 @@ export default function ApplicationsTable({
                             </button>
                             <button
                               type="button"
-                              disabled={c.locked || viewOnly}
+                              disabled={c.locked || viewOnly || isKonfolio}
                               onClick={() => copyColumn(c.id)}
                               className={menuItem}
                             >
@@ -1445,7 +1252,7 @@ export default function ApplicationsTable({
 
                             <button
                               type="button"
-                              disabled={layoutLocked || colIndex === 0}
+                              disabled={c.locked || colIndex === 0}
                               onClick={() => moveColumn(c.id, -1)}
                               className={menuItem}
                             >
@@ -1454,7 +1261,7 @@ export default function ApplicationsTable({
                             </button>
                             <button
                               type="button"
-                              disabled={layoutLocked || colIndex === shownColumns.length - 1}
+                              disabled={c.locked || colIndex === shownColumns.length - 1}
                               onClick={() => moveColumn(c.id, 1)}
                               className={menuItem}
                             >
@@ -1509,7 +1316,7 @@ export default function ApplicationsTable({
                     );
                   })}
 
-                  <th className={`sticky right-0 z-30 h-[52px] bg-[#F7F7F7] px-2 text-center ${thHover}`}>
+                  <th className={`sticky right-0 z-30 h-[45px] bg-[#F7F7F7] px-2 text-center ${thHover}`}>
                     {!viewOnly && (
                       <button
                         className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-[#262626] hover:bg-black/5"
@@ -1523,9 +1330,9 @@ export default function ApplicationsTable({
                     {columnPickerOpen && !viewOnly && (
                       <div
                         ref={columnPickerRef}
-                        className="absolute right-0 top-[47px] z-40 w-[240px] rounded-xl border border-zinc-200 bg-white p-2 text-left font-normal shadow-lg"
+                        className="absolute right-0 top-[40px] z-40 w-[240px] rounded-xl border border-zinc-200 bg-white p-2 text-left font-normal shadow-lg"
                       >
-                                                {/* Hidden columns (only when something is hidden) */}
+                        {/* Hidden columns (only when something is hidden) */}
                         {(timeHidden || hiddenColumns.length > 0) && (
                           <>
                             <p className="px-2 py-1.5 text-xs text-black/40">
@@ -1623,10 +1430,7 @@ export default function ApplicationsTable({
               <tbody className="text-[#262626]">
                 {loading && (
                   <tr>
-                    <td
-                      colSpan={totalColumnCount}
-                      className="px-2 py-10 text-black/40"
-                    >
+                    <td colSpan={totalColumnCount} className="px-2 py-10 text-black/40">
                       Loading…
                     </td>
                   </tr>
@@ -1634,20 +1438,14 @@ export default function ApplicationsTable({
 
                 {!loading && visibleApps.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={totalColumnCount}
-                      className="px-2 py-10 text-black/40"
-                    >
+                    <td colSpan={totalColumnCount} className="px-2 py-10 text-black/40">
                       No applications yet.
                     </td>
                   </tr>
                 )}
 
                 {visibleApps.map((a, idx) => {
-                  const thumb =
-                    a.konfolio.thumbnailUrl ??
-                    (a.konfolio as any).thumbnail_url ??
-                    null;
+                  const thumb = a.konfolio.thumbnailUrl ?? a.konfolio.thumbnail_url ?? null;
 
                   const applicantBusinessSlug =
                     a.applicant.businessSlug ?? a.applicant.business_slug ?? null;
@@ -1659,9 +1457,7 @@ export default function ApplicationsTable({
                       : null;
 
                   const highlightKey = rowHighlights[a.id];
-                  const highlight = HIGHLIGHT_COLORS.find(
-                    (h) => h.key === highlightKey,
-                  );
+                  const highlight = HIGHLIGHT_COLORS.find((h) => h.key === highlightKey);
                   const isHidden = Boolean(hiddenRowIds[a.id]);
 
                   return (
@@ -1672,10 +1468,11 @@ export default function ApplicationsTable({
                       }}
                       onClick={(e) => handleRowClick(e, a)}
                       style={highlight ? { backgroundColor: highlight.tint } : undefined}
-                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
-                        }`}
+                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${
+                        isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
+                      }`}
                     >
-                      <td className="sticky left-0 z-10 bg-inherit px-2 py-2.5 text-center text-black/40 group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))]">
+                      <td className="sticky left-0 z-10 bg-inherit px-2 py-2 text-center text-black/40 group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))]">
                         <span
                           data-num-cell
                           className={`inline-flex w-max items-center gap-[6px] tabular-nums ${isHidden ? "opacity-50" : ""}`}
@@ -1700,166 +1497,172 @@ export default function ApplicationsTable({
                       </td>
 
                       {timeHidden ? (
-                        <td className="px-0 py-2.5" />
+                        <td className="px-0 py-2" />
                       ) : (
-                        <td className="whitespace-nowrap px-2 py-2.5 text-black/40">
+                        <td className="whitespace-nowrap px-2 py-2 text-black/40">
                           {formatTimeSubmitted(a.createdAt)}
                         </td>
                       )}
 
-                      {shownColumns.map((c) => c.hidden ? (
-                        <td key={c.id} className="px-0 py-2.5" />
-                      ) : (
-                        <td
-                          key={c.id}
-                          className={c.kind === "divider" ? "relative px-[10px] py-2.5" : "px-2 py-2.5"}
-                          onClick={
-                            c.kind === "notes" ||
+                      {shownColumns.map((c) =>
+                        c.hidden ? (
+                          <td key={c.id} className="px-0 py-2" />
+                        ) : (
+                          <td
+                            key={c.id}
+                            className={c.kind === "divider" ? "relative px-[10px] py-2" : "px-2 py-2"}
+                            onClick={
+                              c.kind === "notes" ||
                               c.kind === "dropdown" ||
                               (c.kind === "builtin" &&
                                 (c.builtinKey === "konfolio" || c.builtinKey === "status"))
-                              ? (e) => e.stopPropagation()
-                              : undefined
-                          }
-                        >
-                          {isTextColumn(c) && (() => {
-                            const text = columnText(c, a);
-
-                            // Unlocked (and in editing mode): click the text to edit
-                            if (!c.locked && !viewOnly) {
-                              return (
-                                <EditableAnswer
-                                  value={text}
-                                  label={`${c.label} for row ${idx + 1}`}
-                                  onChange={(v) => editAnswer(a.id, overrideKeyOf(c), v)}
-                                />
-                              );
+                                ? (e) => e.stopPropagation()
+                                : undefined
                             }
+                          >
+                            {isTextColumn(c) &&
+                              (() => {
+                                const text = columnText(c, a);
 
-                            const value = text || "—";
-                            const href = linkHref(value);
-                            if (!href) return <div className={cellClass(value)}>{value}</div>;
-
-                            return (
-                              <div className="group/link relative">
-                                <a
-                                  href={href}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
-                                  className={`${cellText} text-[#262626] underline-offset-2 group-hover/link:underline`}
-                                >
-                                  {value}
-                                </a>
-                                <OpenLinkButton href={href} />
-                              </div>
-                            );
-                          })()}
-
-                          {/* Notes: editable while unlocked (in both modes) */}
-                          {c.kind === "builtin" && c.builtinKey === "notes" && (() => {
-                            const notes = a.organizerNotes || "—";
-                            if (!c.locked && onNotesChange) {
-                              return (
-                                <EditableNotes
-                                  value={a.organizerNotes ?? ""}
-                                  label={`${c.label} for row ${idx + 1}`}
-                                  onSave={(v) => onNotesChange(a.id, v)}
-                                />
-                              );
-                            }
-                            return <div className={cellClass(notes)}>{notes}</div>;
-                          })()}
-
-                          {/* Status: editable while unlocked (in both modes) */}
-                          {c.kind === "builtin" && c.builtinKey === "status" && (
-                            <StatusSelect
-                              value={a.status}
-                              options={statusOptions}
-                              onSaveOptions={saveStatusOptions}
-                              onChange={(s) => onStatusChange(a.id, s)}
-                              disabled={c.locked || updatingId === a.id}
-                              ariaLabel={`${c.label} for row ${idx + 1}`}
-                              className="w-full text-[14px]"
-                            />
-                          )}
-
-                          {c.kind === "builtin" && c.builtinKey === "konfolio" && (
-                            publicKonfolioHref ? (
-                              <Link
-                                href={publicKonfolioHref}
-                                className="group/thumb inline-flex"
-                                aria-label="Open applicant konfolio"
-                              >
-                                <div className="relative h-12 w-[65px] overflow-hidden rounded-lg bg-zinc-200 shadow-sm">
-                                  {thumb ? (
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    <img
-                                      src={thumb}
-                                      alt=""
-                                      className="h-full w-full object-cover transition-[filter] duration-150 group-hover/thumb:grayscale"
-                                      onError={(e) => {
-                                        (e.currentTarget as HTMLImageElement).style.display = "none";
-                                      }}
+                                // Unlocked (and in editing mode): click the text to edit
+                                if (!c.locked && !viewOnly) {
+                                  return (
+                                    <EditableAnswer
+                                      value={text}
+                                      label={`${c.label} for row ${idx + 1}`}
+                                      onChange={(v) => editAnswer(a.id, overrideKeyOf(c), v)}
                                     />
-                                  ) : (
-                                    <div className="grid h-full w-full place-items-center text-[11px] text-black/40">
-                                      —
-                                    </div>
-                                  )}
+                                  );
+                                }
 
-                                  {/* Hover overlay */}
-                                  <div className="pointer-events-none absolute inset-0 grid place-items-center bg-white/60 opacity-0 transition-opacity duration-150 group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
-                                    <ExternalLink size={20} strokeWidth={2} className="text-[#262626]" />
+                                const value = text || "—";
+                                const href = linkHref(value);
+                                if (!href) return <div className={cellClass(value)}>{value}</div>;
+
+                                return (
+                                  <div className="group/link relative">
+                                    <a
+                                      href={href}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className={`${cellText} text-[#262626] underline-offset-2 group-hover/link:underline`}
+                                    >
+                                      {value}
+                                    </a>
+                                    <OpenLinkButton href={href} />
                                   </div>
+                                );
+                              })()}
+
+                            {/* Notes: editable while unlocked (in both modes) */}
+                            {c.kind === "builtin" &&
+                              c.builtinKey === "notes" &&
+                              (() => {
+                                const notes = a.organizerNotes || "—";
+                                if (!c.locked && onNotesChange) {
+                                  return (
+                                    <EditableNotes
+                                      value={a.organizerNotes ?? ""}
+                                      label={`${c.label} for row ${idx + 1}`}
+                                      onSave={(v) => onNotesChange(a.id, v)}
+                                    />
+                                  );
+                                }
+                                return <div className={cellClass(notes)}>{notes}</div>;
+                              })()}
+
+                            {/* Status: editable while unlocked (in both modes) */}
+                            {c.kind === "builtin" && c.builtinKey === "status" && (
+                              <StatusSelect
+                                value={a.status}
+                                options={statusOptions}
+                                onSaveOptions={saveStatusOptions}
+                                onChange={(s) => onStatusChange(a.id, s)}
+                                disabled={c.locked || updatingId === a.id}
+                                ariaLabel={`${c.label} for row ${idx + 1}`}
+                                className="w-full text-[14px]"
+                              />
+                            )}
+
+                            {c.kind === "builtin" &&
+                              c.builtinKey === "konfolio" &&
+                              (publicKonfolioHref ? (
+                                <Link
+                                  href={publicKonfolioHref}
+                                  className="group/thumb inline-flex"
+                                  aria-label="Open applicant konfolio"
+                                >
+                                  <div className="relative h-12 w-[65px] overflow-hidden rounded-lg bg-zinc-200 shadow-sm">
+                                    {thumb ? (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img
+                                        src={thumb}
+                                        alt=""
+                                        className="h-full w-full object-cover transition-[filter] duration-150 group-hover/thumb:grayscale"
+                                        onError={(e) => {
+                                          (e.currentTarget as HTMLImageElement).style.display = "none";
+                                        }}
+                                      />
+                                    ) : (
+                                      <div className="grid h-full w-full place-items-center text-[11px] text-black/40">
+                                        —
+                                      </div>
+                                    )}
+
+                                    {/* Hover overlay */}
+                                    <div className="pointer-events-none absolute inset-0 grid place-items-center bg-white/60 opacity-0 transition-opacity duration-150 group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
+                                      <ExternalLink size={20} strokeWidth={2} className="text-[#262626]" />
+                                    </div>
+                                  </div>
+                                </Link>
+                              ) : (
+                                <div className="grid h-12 w-[55px] place-items-center overflow-hidden rounded-lg bg-zinc-200 text-[11px] text-black/40 shadow-sm">
+                                  —
                                 </div>
-                              </Link>
-                            ) : (
-                              <div className="grid h-12 w-[55px] place-items-center overflow-hidden rounded-lg bg-zinc-200 text-[11px] text-black/40 shadow-sm">
-                                —
-                              </div>
-                            )
-                          )}
-
-                          {c.kind === "notes" && (
-                            <input
-                              type="text"
-                              value={customValues[c.id]?.[a.id] ?? ""}
-                              disabled={c.locked || viewOnly}
-                              onChange={(e) => setCustomValue(c.id, a.id, e.target.value)}
-                              placeholder="—"
-                              className="w-full bg-transparent text-[14px] text-zinc-700 outline-none disabled:opacity-60"
-                            />
-                          )}
-
-                          {c.kind === "dropdown" && (
-                            <select
-                              value={customValues[c.id]?.[a.id] ?? ""}
-                              disabled={c.locked || viewOnly}
-                              onChange={(e) => setCustomValue(c.id, a.id, e.target.value)}
-                              className="w-full bg-transparent text-[14px] text-zinc-700 outline-none disabled:opacity-60"
-                            >
-                              <option value="">—</option>
-                              {(c.options ?? []).map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
                               ))}
-                            </select>
-                          )}
 
-                          {c.kind === "divider" && (
-                            <span
-                              aria-hidden
-                              className="absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10"
-                            />
-                          )}
-                        </td>
-                      ))}
+                            {c.kind === "notes" && (
+                              <input
+                                type="text"
+                                value={customValues[c.id]?.[a.id] ?? ""}
+                                disabled={c.locked || viewOnly}
+                                onChange={(e) => setCustomValue(c.id, a.id, e.target.value)}
+                                placeholder="—"
+                                className="w-full bg-transparent text-[14px] text-zinc-700 outline-none disabled:opacity-60"
+                              />
+                            )}
+
+                            {c.kind === "dropdown" && (
+                              <select
+                                value={customValues[c.id]?.[a.id] ?? ""}
+                                disabled={c.locked || viewOnly}
+                                onChange={(e) => setCustomValue(c.id, a.id, e.target.value)}
+                                className="w-full bg-transparent text-[14px] text-zinc-700 outline-none disabled:opacity-60"
+                              >
+                                <option value="">—</option>
+                                {(c.options ?? []).map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+
+                            {c.kind === "divider" && (
+                              <span
+                                aria-hidden
+                                className="absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10"
+                              />
+                            )}
+                          </td>
+                        ),
+                      )}
 
                       <td
-                        className={`sticky right-0 bg-inherit px-2 py-2.5 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${rowMenuOpenId === a.id ? "z-30" : "z-10"
-                          }`}
+                        className={`sticky right-0 bg-inherit px-2 py-2 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${
+                          rowMenuOpenId === a.id ? "z-30" : "z-10"
+                        }`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
@@ -1906,8 +1709,9 @@ export default function ApplicationsTable({
                                 Highlight
                               </span>
                               <ArrowDown
-                                className={`shrink-0 text-black/40 transition-transform ${highlightSubmenuOpen ? "rotate-180" : ""
-                                  }`}
+                                className={`shrink-0 text-black/40 transition-transform ${
+                                  highlightSubmenuOpen ? "rotate-180" : ""
+                                }`}
                               />
                             </button>
                             {highlightSubmenuOpen && (
@@ -1982,7 +1786,6 @@ export default function ApplicationsTable({
               </tbody>
             </table>
           </div>
-
         </div>
       </div>
       {copyToast && (
