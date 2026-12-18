@@ -164,7 +164,7 @@ export default function ShareFormModal({ open, formId, onClose, kind = "form" }:
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const json = await send(`/api/forms/${formId}/access`, "GET");
+      const json = await send(accessUrl, "GET");
       setMembers(json.members ?? []);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to load access.");

@@ -1,4 +1,5 @@
 import type { ReactNode, SelectHTMLAttributes } from "react";
+import { ImageIcon } from "lucide-react";
 import MinusCircleIcon from "../icons/MinusCircleIcon";
 import AddCircleIcon from "../icons/AddCircleIcon";
 import ArrowDown from "../icons/ArrowDown";
@@ -134,7 +135,7 @@ export function ProductCard({
   description,
   price,
   action,
-  icon = "/icons/image.svg",
+  icon,
   image,
   showImage = true,
   children,
@@ -148,7 +149,7 @@ export function ProductCard({
           {image ? (
             <img src={image} alt="" className="size-full object-cover" />
           ) : (
-            <img src={icon} alt="" width={40} height={40} />
+            icon ? <img src={icon} alt="" width={40} height={40} /> : <ImageIcon aria-hidden size={40} className="text-black/40" />
           )}
         </div>
       )}

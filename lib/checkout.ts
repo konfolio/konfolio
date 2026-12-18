@@ -50,7 +50,6 @@ export const addOnProducts: Record<Audience, AddOnProduct[]> = {
       description:
         "Your organization’s personal portfolio template. Applicants will get free access to your portfolio template by using the portfolio’s code. Only your events can accept your customized templates.",
       price: 73.99,
-      icon: "/icons/image-alt.svg",
     },
   ],
   vendor: [

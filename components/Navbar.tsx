@@ -107,6 +107,7 @@ const supportEmail =
 export default function Navbar() {
   const pathnameRaw = usePathname() || "";
   const pathname = normalizePath(pathnameRaw);
+  const isUpgradeActive = pathname === "/upgrade";
 
   // 3-state auth:
   // null = unknown/loading, false = signed out, true = signed in

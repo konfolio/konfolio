@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ImageIcon } from "lucide-react";
 import { calculateCheckout } from "@/lib/checkout";
 import { Price } from "./ui";
 import { FeeInfoPopover } from "@/components/popover/FeeInfoPopover";
@@ -38,7 +39,6 @@ type CartSummaryProps = {
   children?: ReactNode;
 };
 
-const DEFAULT_THUMB = "/images/cart-thumb.png";
 
 export function CartSummary({
   lines,
@@ -75,13 +75,13 @@ export function CartSummary({
             )}
             {lines.map((line) => (
               <li key={line.key} className="flex items-center gap-[15px]">
-                <img
-                  src={line.image || DEFAULT_THUMB}
-                  alt=""
-                  width={50}
-                  height={50}
-                  className="size-[50px] shrink-0 rounded-[10px] object-cover"
-                />
+                {line.image ? (
+                  <img src={line.image} alt="" width={50} height={50} className="size-[50px] shrink-0 rounded-[10px] object-cover" />
+                ) : (
+                  <span className="flex size-[50px] shrink-0 items-center justify-center rounded-[10px] bg-[#E9E9E9]">
+                    <ImageIcon aria-hidden size={24} className="text-black/40" />
+                  </span>
+                )}
                 <div className="flex min-w-0 flex-1 flex-col">
                   <p className="truncate text-body-plus text-black">{line.name}</p>
                   {line.detail && <p className="text-body-plus text-[#999999]">{line.detail}</p>}

@@ -765,7 +765,7 @@ export default function EditInvoicePage() {
     const [publicUrl, setPublicUrl] = useState<string | null>(null);
     const [assigning, setAssigning] = useState<{ key: ItemListKey; id: string } | null>(null);
     // TODO: load the tracked form's applicants, grouped by tab
-    const [applicantTabs, setApplicantTabs] = useState<ApplicantTab[]>([]);    
+    const [applicantTabs, setApplicantTabs] = useState<ApplicantTab[]>([]);
 
     const trackingInfoRef = useRef<HTMLDivElement>(null);
 

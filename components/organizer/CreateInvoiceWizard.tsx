@@ -150,7 +150,7 @@ export default function CreateInvoiceWizard({ open, onClose, forms = [] }: Props
   const [infoOpen, setInfoOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<InvoiceData>(emptyData);
-  
+
   // Close the popover when the step changes or the wizard closes
   useEffect(() => {
   setInfoOpen(false);
