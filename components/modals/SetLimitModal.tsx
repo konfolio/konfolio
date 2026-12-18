@@ -195,7 +195,7 @@ export default function SetLimitModal({
         if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="relative w-full max-w-[680px] rounded-[16px] bg-white px-[48px] py-[48px] shadow-xl">
+      <div className="relative w-full max-w-[680px] rounded-[16px] bg-white px-[24px] py-[48px] sm:px-[48px] shadow-[0_20px_60px_-5px_#0000001a]">
         <button
           type="button"
           aria-label="Close"
@@ -228,7 +228,7 @@ export default function SetLimitModal({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-[24px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-[24px]">
           {/* Receiving Limit */}
           <div className="flex flex-col gap-[12px]">
             <label className="flex cursor-pointer items-center gap-[8px]">
@@ -266,17 +266,13 @@ export default function SetLimitModal({
             </label>
 
             <div className="flex h-[48px] overflow-hidden rounded-[10px] border border-[#E9E9E9] bg-white">
-              <div className="flex w-[56px] shrink-0 items-center justify-center border-r border-[#E9E9E9] text-[14px] text-[#C0BDB4]">
-                {receivingLimit || "0"}
-              </div>
-
               <input
                 type="number"
                 min={1}
                 max={MAX_APPLICATIONS}
                 step={1}
                 aria-label="Maximum applications"
-                placeholder="Maximum Applications"
+                placeholder="250"
                 disabled={
                   !receivingEnabled ||
                   loading ||
@@ -301,6 +297,9 @@ export default function SetLimitModal({
                 }}
                 className="min-w-0 flex-1 px-[14px] text-[14px] text-[#262626] outline-none placeholder:text-[#C0BDB4] disabled:opacity-40"
               />
+              <span className="flex shrink-0 items-center pr-[14px] text-[12px] text-[#C0BDB4] sm:text-[14px]">
+                Maximum applications
+              </span>
             </div>
           </div>
 

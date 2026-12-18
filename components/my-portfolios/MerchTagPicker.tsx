@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import Tag from "@/components/onboarding/Tag"
 import DeleteIcon from "@/components/icons/DeleteIcon"
 import PopoverArrow from "@/components/icons/PopoverArrow"
@@ -121,6 +121,8 @@ function splitLowAccuracy(label: string) {
   return { base, isLow }
 }
 
+const MIN_TAG_ROOM = 80
+
 type Props = {
   maxTags?: number
   onMerchClick?: () => void
@@ -130,6 +132,8 @@ type Props = {
 
   layout?: "default" | "inlineLeft"
   isDarkBanner?: boolean
+
+  singleLine?: boolean
 }
 
 type Anchor = { left: number; top: number }
@@ -141,6 +145,7 @@ export default function MerchTagPicker({
   onChange,
   layout = "default",
   isDarkBanner = false,
+  singleLine = false,
 }: Props) {
   const [internalSelected, setInternalSelected] = useState<string[]>([])
   const selected = value ?? internalSelected
@@ -158,6 +163,12 @@ export default function MerchTagPicker({
 
   const plusBtnRef = useRef<HTMLButtonElement | null>(null)
   const [anchor, setAnchor] = useState<Anchor | null>(null)
+
+  const rowRef = useRef<HTMLDivElement | null>(null)
+  // Tag just added, so it can be undone if it doesn't fit on the line
+  const pendingAddRef = useRef<string | null>(null)
+  const [noRoom, setNoRoom] = useState(false)
+  const [hint, setHint] = useState("")
 
   const limitReached = selected.length >= maxTags
   const selectedSet = useMemo(() => new Set(selected.map(keyify)), [selected])
@@ -228,6 +239,7 @@ export default function MerchTagPicker({
     if (selectedSet.has(k)) return
     if (selected.length >= maxTags) return
     setSelected([...selected, label])
+    if (singleLine) pendingAddRef.current = label
   }
 
   const removeTag = (label: string) => {
@@ -461,9 +473,58 @@ export default function MerchTagPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, open])
 
+  // A new tag that pushes the line past its width gets undone
+  useLayoutEffect(() => {
+    const label = pendingAddRef.current
+    pendingAddRef.current = null
+    const row = rowRef.current
+    if (!singleLine || !label || !row) return
+    if (row.scrollWidth <= row.clientWidth + 1) return
+
+    setSelected(selected.filter((t) => keyify(t) !== keyify(label)))
+    setHint(`No room for “${label}”. Remove a tag to add it.`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected])
+
+  // Disable "+" when the space after it is too small for another tag
+  useLayoutEffect(() => {
+    const row = rowRef.current
+    if (!singleLine || !row) {
+      setNoRoom(false)
+      return
+    }
+
+    const measure = () => {
+      const plus = plusBtnRef.current
+      if (!plus) return
+      const free = row.getBoundingClientRect().right - plus.getBoundingClientRect().right
+      setNoRoom(free < MIN_TAG_ROOM)
+    }
+
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [singleLine, selected])
+
+  // Close the dropdown if the line fills up while it's open
+  useEffect(() => {
+    if (noRoom && open) {
+      setOpen(false)
+      setAnchor(null)
+    }
+  }, [noRoom, open])
+
+  // Hide the "no room" message after a few seconds
+  useEffect(() => {
+    if (!hint) return
+    const t = setTimeout(() => setHint(""), 3000)
+    return () => clearTimeout(t)
+  }, [hint])
+
   if (layout === "inlineLeft") {
     const TagChip = (label: string) => (
-      <div key={label} className="relative group">
+      <div key={label} className="relative group shrink-0">
         <Tag label={label} className={selectedTagClassName} />
         <button
           type="button"
@@ -492,9 +553,12 @@ export default function MerchTagPicker({
       <button
         ref={plusBtnRef}
         type="button"
+        disabled={noRoom}
+        title={noRoom ? "No room for more tags. Remove one to add another." : undefined}
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()
+          if (noRoom) return
 
           if (open) {
             closeDropdownInlineLeft()
@@ -504,8 +568,8 @@ export default function MerchTagPicker({
           onMerchClick?.()
           openDropdownInlineLeft()
         }}
-        className="hover:opacity-90"
-        aria-label="Add merch tags"
+        className="shrink-0 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:opacity-40"
+        aria-label={noRoom ? "No room for more merch tags" : "Add merch tags"}
       >
         {selected.length === 0 ? (
           <Tag label="Merch" showPlus className={emptyMerchTagClassName} />
@@ -530,10 +594,26 @@ export default function MerchTagPicker({
     return (
       <div className="w-full">
         <div ref={wrapRef} className="relative w-full">
-          <div className="w-full flex flex-row flex-wrap items-center gap-[10px]">
+          <div
+            ref={rowRef}
+            className={`flex w-full flex-row items-center gap-[10px] ${
+              singleLine ? "flex-nowrap overflow-hidden" : "flex-wrap"
+            }`}
+          >
             {selected.map((label) => TagChip(label))}
             {PlusTrigger}
           </div>
+
+          {hint ? (
+            <p
+              role="status"
+              className={`absolute left-0 top-full m-0 mt-[4px] whitespace-nowrap font-inter text-[12px] ${
+                isDarkBanner ? "text-white/60" : "text-[#A5A5A5]"
+              }`}
+            >
+              {hint}
+            </p>
+          ) : null}
 
           {open && !limitReached && anchor ? (
             <div

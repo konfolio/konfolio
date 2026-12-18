@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import ImageIcon from "@/components/icons/ImageIcon"
+import RecommendedIcon from "@/components/my-portfolios/RecommendedIcon"
 import SlidersIcon from "@/components/icons/SlidersIcon"
 import EditImagePopover, { type ImageEdits } from "@/components/my-portfolios/EditImagePopover"
 import { PortfolioImageLinkEditor, PortfolioImageText } from "@/components/my-portfolios/PortfolioImageControls"
@@ -305,8 +305,8 @@ export default function EditSquareImageGrid({
 
                   {!hasImage && (
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-[5px] z-[2]">
-                      <div className="w-[52px] h-[52px] flex items-center justify-center text-[#A5A5A5] [&_path]:stroke-[#A5A5A5] [&_path]:fill-[#A5A5A5]">
-                        <ImageIcon />
+                      <div className="w-[52px] h-[52px] flex items-center justify-center text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]">
+                        <RecommendedIcon label={RECOMMENDED[idx]} />
                       </div>
 
                       <div className="flex flex-col items-center gap-[7px]">

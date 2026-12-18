@@ -998,6 +998,7 @@ export default function EditPortraitProfile({
                 {editable ? (
                   <div className={`w-full ${merchPickerBannerClass} ${merchTagSizeClass}`}>
                     <MerchTagPicker
+                      singleLine
                       maxTags={8}
                       onMerchClick={onMerchClick}
                       layout="inlineLeft"

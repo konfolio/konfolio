@@ -72,6 +72,12 @@ export default function PortfolioNameCard({
 
   const canContinue = isNameValid && !isDuplicateName
 
+  // Shared by the Next button and Enter/Return
+  const submit = () => {
+    if (!canContinue) return
+    onContinue(typed)
+  }
+
   if (!isOpen) return null
 
   return (
@@ -120,6 +126,11 @@ export default function PortfolioNameCard({
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return
+                e.preventDefault()
+                submit()
+              }}
               placeholder="Portfolio Name"
               className="w-full text-center text-[17px] leading-[140%] font-normal text-black placeholder:text-[#D3D3D3] outline-none"
               autoFocus
@@ -152,8 +163,7 @@ export default function PortfolioNameCard({
           }`}
           onClick={(e) => {
             e.preventDefault()
-            if (!canContinue) return
-            onContinue(typed)
+            submit()
           }}
         >
           Next
