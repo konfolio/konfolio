@@ -13,6 +13,12 @@ function createAdminClient() {
   return createClient(url, serviceRoleKey);
 }
 
+/** Built-in statuses plus organizer-created labels (StatusSelect makes keys like custom_1a2b3c4d) */
+const BUILT_IN_STATUSES = ["pending", "accepted", "rejected", "waitlist", "declined"];
+const isValidStatus = (s: unknown): s is string =>
+  typeof s === "string" &&
+  (BUILT_IN_STATUSES.includes(s) || /^custom_[a-z0-9]{8}$/.test(s));
+
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -25,7 +31,7 @@ export async function PATCH(
     const status = body?.status as string;
     const notes = body?.notes as string | null;
 
-    if (hasStatus && !["accepted", "rejected", "pending"].includes(status)) {
+    if (hasStatus && !isValidStatus(status)) {
       return NextResponse.json({ error: "Invalid status" }, { status: 400 });
     }
 

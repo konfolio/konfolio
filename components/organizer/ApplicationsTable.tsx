@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import useClickOutside from "@/components/hooks/useClickOutside";
 import {
   ArrowLeft,
@@ -21,6 +21,19 @@ import {
   StickyNote,
   Trash2,
 } from "lucide-react";
+import ThreeDotsIcon from "@/components/icons/ThreeDotsIcon";
+import PlusIcon from "@/components/icons/PlusIcon";
+import ArrowDown from "@/components/icons/ArrowDown";
+
+import StatusSelect, { useStatusOptions } from "./StatusSelect";
+import type { HistoryEntryInput } from "@/hooks/useUndoHistory";
+import { HIGHLIGHT_COLORS } from "./highlightColors";
+import {
+  answerText,
+  columnsStorageKeyFor,
+  COLUMNS_SYNC_EVENT,
+  useAnswerOverrides,
+} from "./answerOverrides";
 
 export type Field = {
   id: string;
@@ -37,11 +50,11 @@ export type Order = "time_submitted" | "alphabetical";
 
 export type AppRow = {
   id: string;
-  status: "pending" | "accepted" | "rejected";
   createdAt: string;
   answers: Record<string, any>;
   organizerNotes?: string;
   tagUsage?: { tag: string; percentage: number }[];
+  status: string;
 
   applicant: {
     id: string;
@@ -69,26 +82,105 @@ export type AppRow = {
   };
 };
 
-type ColumnKind = "field" | "notes" | "dropdown" | "divider";
+type ColumnKind = "field" | "builtin" | "notes" | "dropdown" | "divider";
+
+type BuiltinKey =
+  | "notes"
+  | "status"
+  | "first"
+  | "last"
+  | "preferred"
+  | "business"
+  | "email"
+  | "location"
+  | "konfolio";
 
 type ColumnConfig = {
   id: string;
   kind: ColumnKind;
   fieldKey?: string;
+  builtinKey?: BuiltinKey;
   label: string;
   hidden: boolean;
   locked: boolean;
+  /** Taken off the table (Notes/Status only); can be added back from "+" */
+  removed?: boolean;
   options?: string[];
 };
 
-const HIGHLIGHT_COLORS: { key: string; label: string; swatch: string; tint: string }[] = [
-  { key: "red", label: "Red", swatch: "#F5A3A3", tint: "#FDEDED" },
-  { key: "orange", label: "Orange", swatch: "#F3C08A", tint: "#FDF2E7" },
-  { key: "yellow", label: "Yellow", swatch: "#EEE28C", tint: "#FCFAE6" },
-  { key: "green", label: "Green", swatch: "#A6D9A6", tint: "#EEF8EE" },
-  { key: "blue", label: "Blue", swatch: "#A9C7EE", tint: "#EBF2FC" },
-  { key: "purple", label: "Purple", swatch: "#D2B6EA", tint: "#F6EFFB" },
+/** Questions, built-ins and dropdowns start locked; Notes and dividers stay editable */
+const defaultLocked = (kind: ColumnKind) =>
+  kind === "field" || kind === "builtin" || kind === "dropdown";
+
+/** Questions that start unlocked (organizers commonly edit these answers) */
+const UNLOCKED_QUESTIONS = [/partner/i];
+const startsUnlocked = (f: Field) =>
+  UNLOCKED_QUESTIONS.some((re) => re.test(f.label) || re.test(f.field_key));
+
+/** Built-in columns, in their default order */
+const BUILTIN_COLUMNS: { key: BuiltinKey; label: string; width: number }[] = [
+  { key: "notes", label: "Notes", width: 220 },
+  { key: "status", label: "Status", width: 180 },
+  { key: "first", label: "First", width: 140 },
+  { key: "last", label: "Last", width: 140 },
+  { key: "preferred", label: "Preferred", width: 170 },
+  { key: "business", label: "Business", width: 200 },
+  { key: "email", label: "Email", width: 260 },
+  { key: "location", label: "Location", width: 200 },
+  { key: "konfolio", label: "Konfolio", width: 140 },
 ];
+
+/** Built-ins the organizer edits directly; these start unlocked */
+const EDITABLE_BUILTINS = new Set<BuiltinKey>(["notes", "status"]);
+
+/** Original profile built-ins can only be hidden; Notes/Status and any copies can be deleted */
+const isUndeletable = (c: ColumnConfig) =>
+  c.kind === "builtin" &&
+  c.id === c.builtinKey &&
+  !EDITABLE_BUILTINS.has(c.builtinKey as BuiltinKey);
+
+/**
+ * Adds any missing built-in columns to the front, in default order.
+ * Ids match the old fixed ids, so saved widths carry over; `labels` carries over
+ * names given to the old fixed Notes/Status headers.
+ */
+function withBuiltins(cols: ColumnConfig[], labels: Record<string, string> = {}): ColumnConfig[] {
+  const have = new Set(
+    cols.filter((c) => c.kind === "builtin").map((c) => c.builtinKey),
+  );
+  const missing: ColumnConfig[] = BUILTIN_COLUMNS.filter((b) => !have.has(b.key)).map((b) => ({
+    id: b.key,
+    kind: "builtin",
+    builtinKey: b.key,
+    label: labels[b.key] ?? b.label,
+    hidden: false,
+    locked: !EDITABLE_BUILTINS.has(b.key),
+  }));
+  return [...missing, ...cols];
+}
+
+const cellText = "line-clamp-3 break-words leading-[18px]";
+/** Empty answers ("—") in grey, real answers in black */
+const cellClass = (value: string) =>
+  `${cellText} ${value === "—" ? "text-[#a5a5a5]" : "text-[#262626]"}`;
+const thHover =
+  "hover:rounded-[5px] hover:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] has-[[role=separator]:hover]:!rounded-none has-[[role=separator]:hover]:![background-image:none]";
+
+/** Column ⋯ menu, right-aligned under the ⋯ button */
+const menuPanel =
+  "absolute right-[12px] top-[43px] z-40 w-[190px] rounded-xl bg-white p-1 text-left font-normal shadow-[0_4px_25px_rgba(0,0,0,0.08)]";
+const menuItem =
+  "flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:hover:bg-transparent";
+
+/** Columns that stay fixed at the start, with their default widths */
+const FIXED_COLUMNS = [
+  { id: "num", width: 56 },
+  { id: "time", width: 210 },
+] as const;
+const ACTIONS_COL_W = 44;
+const MIN_COL_W = 80;
+const NUM_COL_MIN = 32;
+const NUM_COL_PAD = 16; // px-2 on both sides
 
 function uid() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -97,15 +189,211 @@ function uid() {
   return `col_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }
 
-function formatTimeSubmitted(iso: string) {
+/** "Sep 7 2025 - 12:31PM" */
+export function formatTimeSubmitted(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  if (Number.isNaN(d.getTime())) return "—";
+  const date = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }).replace(",", "");
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "");
+  return `${date} - ${time}`;
+}
+
+/** Returns an openable URL if the answer is a single link, otherwise null */
+export function linkHref(value: string) {
+  const v = value.trim();
+  if (!v || /\s/.test(v)) return null;
+
+  // Already has a scheme
+  if (/^https?:\/\/[^\s/]+\.[^\s]+/i.test(v)) return v;
+
+  // Bare domain (with or without www.), optional path / query / hash
+  if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#:]\S*)?$/i.test(v)) {
+    return `https://${v}`;
+  }
+
+  return null;
+}
+
+/** Hover button that opens a link answer in a new tab */
+export function OpenLinkButton({
+  href,
+  position = "right-0 top-1/2 -translate-y-1/2",
+}: {
+  href: string;
+  /** Tailwind classes placing the button inside its `relative` parent */
+  position?: string;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      aria-label="Open link in new tab"
+      title="Open in new tab"
+      tabIndex={-1}
+      className={`absolute ${position} grid h-7 w-7 place-items-center rounded-md border border-zinc-200 bg-white text-[#262626] opacity-0 shadow-sm transition-opacity hover:bg-zinc-50 group-hover/link:opacity-100`}
+    >
+      <ExternalLink size={16} strokeWidth={1.75} />
+    </a>
+  );
+}
+
+const MAX_ANSWER_H = 54; // 3 lines × 18px
+
+/** Unlocked answer: reads like a normal cell; click the text to edit */
+function EditableAnswer({
+  value,
+  label,
+  onChange,
+}: {
+  value: string;
+  label: string;
+  onChange: (value: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  // Grow with the text up to 3 lines, then scroll
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_ANSWER_H)}px`;
+  }, [editing, value]);
+
+  if (editing) {
+    return (
+      <textarea
+        ref={ref}
+        autoFocus
+        rows={1}
+        value={value}
+        aria-label={label}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => setEditing(false)}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
+            e.preventDefault();
+            setEditing(false);
+          }
+        }}
+        className="block w-full resize-none overflow-y-auto bg-transparent p-0 text-[14px] leading-[18px] text-[#262626] outline-none"
+      />
+    );
+  }
+
+  const shown = value || "—";
+  const href = linkHref(shown);
+  return (
+    <div className="group/link relative">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label={`Edit ${label}`}
+        title="Click to edit"
+        onClick={(e) => {
+          e.stopPropagation();
+          setEditing(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setEditing(true);
+          }
+        }}
+        className={`${cellClass(shown)} w-fit max-w-full cursor-text focus-visible:bg-black/5 focus-visible:outline-none`}
+      >
+        {shown}
+      </div>
+      {href && <OpenLinkButton href={href} />}
+    </div>
+  );
+}
+
+/** Notes cell: click the text to edit; saves on Enter or click away, Escape cancels */
+function EditableNotes({
+  value,
+  label,
+  onSave,
+}: {
+  value: string;
+  label: string;
+  onSave: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null); // null = not editing
+  const done = useRef(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  // Grow with the text up to 3 lines, then scroll
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_ANSWER_H)}px`;
+  }, [draft]);
+
+  const start = () => {
+    done.current = false;
+    setDraft(value);
+  };
+
+  // Runs once per edit, even if blur also fires after Enter/Escape
+  const finish = (save: boolean) => {
+    if (done.current || draft === null) return;
+    done.current = true;
+    if (save && draft !== value) onSave(draft);
+    setDraft(null);
+  };
+
+  if (draft !== null) {
+    return (
+      <textarea
+        ref={ref}
+        autoFocus
+        rows={1}
+        value={draft}
+        aria-label={label}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => finish(true)}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            finish(false);
+          } else if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            finish(true);
+          }
+        }}
+        className="block w-full resize-none overflow-y-auto bg-transparent p-0 text-[14px] leading-[18px] text-[#262626] outline-none"
+      />
+    );
+  }
+
+  const shown = value || "—";
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Edit ${label}`}
+      title="Click to edit"
+      onClick={(e) => {
+        e.stopPropagation();
+        start();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          start();
+        }
+      }}
+      className={`${cellClass(shown)} w-fit max-w-full cursor-text focus-visible:bg-black/5 focus-visible:outline-none`}
+    >
+      {shown}
+    </div>
+  );
 }
 
 /** choose an answer key by looking at form field labels/keys */
@@ -135,6 +423,9 @@ export default function ApplicationsTable({
   onStatusChange,
   onSelectApplicant,
   onDelete,
+  onHistory,
+  viewOnly = false,
+  onNotesChange,
 }: {
   formId: string;
   apps: AppRow[];
@@ -142,34 +433,47 @@ export default function ApplicationsTable({
   loading: boolean;
   errorMsg: string | null;
   updatingId: string | null;
-  onStatusChange: (id: string, status: AppRow["status"]) => void;
+  onStatusChange: (id: string, status: string) => void;
   onSelectApplicant: (app: AppRow) => void;
   onDelete: (id: string) => void;
+  onHistory?: (entry: HistoryEntryInput) => void;
+  viewOnly?: boolean;
+  onNotesChange?: (id: string, notes: string) => void;
 }) {
-  // ---- Column configuration (extra question / notes / dropdown / divider columns) ----
+  // ---- Column configuration (built-in / question / notes / dropdown / divider columns) ----
   const [columns, setColumns] = useState<ColumnConfig[]>([]);
   const [customValues, setCustomValues] = useState<
     Record<string, Record<string, string>>
   >({});
   const columnsHydrated = useRef(false);
-  const columnsStorageKey = `konfolio_app_columns_${formId}`;
+  const columnsStorageKey = columnsStorageKeyFor(formId);
   const valuesStorageKey = `konfolio_app_column_values_${formId}`;
+  /** Names given to the old fixed Notes/Status headers (read once, to carry them over) */
+  const legacyLabelsStorageKey = `konfolio_app_fixed_labels_${formId}`;
+  const [statusOptions, saveStatusOptions] = useStatusOptions(formId);
+  const { overrides: answerOverrides, editAnswer } = useAnswerOverrides(formId, onHistory);
 
   useEffect(() => {
     if (columnsHydrated.current || !formId) return;
     columnsHydrated.current = true;
+    let saved: ColumnConfig[] = [];
+    let legacyLabels: Record<string, string> = {};
     try {
       const rawColumns = localStorage.getItem(columnsStorageKey);
+      if (rawColumns) saved = JSON.parse(rawColumns);
+      const rawLabels = localStorage.getItem(legacyLabelsStorageKey);
+      if (rawLabels) legacyLabels = JSON.parse(rawLabels);
+      const rawValues = localStorage.getItem(valuesStorageKey);
       // localStorage isn't available during SSR, so this has to hydrate
       // post-mount rather than via a useState initializer.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (rawColumns) setColumns(JSON.parse(rawColumns));
-      const rawValues = localStorage.getItem(valuesStorageKey);
       if (rawValues) setCustomValues(JSON.parse(rawValues));
     } catch {
       // ignore malformed local storage
     }
-  }, [formId, columnsStorageKey, valuesStorageKey]);
+    // Built-ins are always present (older saved layouts get them added)
+    setColumns(withBuiltins(saved, legacyLabels));
+  }, [formId, columnsStorageKey, valuesStorageKey, legacyLabelsStorageKey]);
 
   useEffect(() => {
     if (!columnsHydrated.current) return;
@@ -178,6 +482,7 @@ export default function ApplicationsTable({
     } catch {
       // ignore storage errors (e.g. private browsing quota)
     }
+    window.dispatchEvent(new CustomEvent(COLUMNS_SYNC_EVENT, { detail: columnsStorageKey }));
   }, [columns, columnsStorageKey]);
 
   useEffect(() => {
@@ -188,6 +493,10 @@ export default function ApplicationsTable({
       // ignore storage errors
     }
   }, [customValues, valuesStorageKey]);
+
+    /** Columns drawn in the table (removed ones stay in the saved layout only) */
+  const shownColumns = useMemo(() => columns.filter((c) => !c.removed), [columns]);
+  const removedColumns = useMemo(() => columns.filter((c) => c.removed), [columns]);
 
   const [columnPickerOpen, setColumnPickerOpen] = useState(false);
   const columnPickerRef = useRef<HTMLDivElement | null>(null);
@@ -266,7 +575,106 @@ export default function ApplicationsTable({
     }
   }, [rowHighlights, hiddenRowIds, rowStateStorageKey]);
 
+  // ---- "#" column: sized to its widest cell (row number + hidden icon) ----
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const [numColW, setNumColW] = useState(NUM_COL_MIN);
+
+  // ---- Column widths (drag to resize) ----
+  const [colWidths, setColWidths] = useState<Record<string, number>>({});
+  const [resizing, setResizing] = useState(false);
+  const widthsHydrated = useRef(false);
+  const widthsStorageKey = `konfolio_app_col_widths_${formId}`;
+
+  useEffect(() => {
+    if (widthsHydrated.current || !formId) return;
+    widthsHydrated.current = true;
+    try {
+      const raw = localStorage.getItem(widthsStorageKey);
+      // localStorage only exists after mount
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (raw) setColWidths(JSON.parse(raw));
+    } catch {
+      // ignore malformed local storage
+    }
+  }, [formId, widthsStorageKey]);
+
+  useEffect(() => {
+    if (!widthsHydrated.current) return;
+    try {
+      localStorage.setItem(widthsStorageKey, JSON.stringify(colWidths));
+    } catch {
+      // ignore storage errors
+    }
+  }, [colWidths, widthsStorageKey]);
+
+  // ---- Time Submitted can be hidden (it stays fixed at the start) ----
+  const [timeHidden, setTimeHidden] = useState(false);
+  const timeHiddenHydrated = useRef(false);
+  const timeHiddenStorageKey = `konfolio_app_time_hidden_${formId}`;
+
+  useEffect(() => {
+    if (timeHiddenHydrated.current || !formId) return;
+    timeHiddenHydrated.current = true;
+    try {
+      // localStorage only exists after mount
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTimeHidden(localStorage.getItem(timeHiddenStorageKey) === "1");
+    } catch {
+      // ignore storage errors
+    }
+  }, [formId, timeHiddenStorageKey]);
+
+  // ---- Undo history: snapshot of everything the organizer can edit ----
+  type TableSnapshot = {
+    columns: ColumnConfig[];
+    customValues: Record<string, Record<string, string>>;
+    rowHighlights: Record<string, string>;
+    hiddenRowIds: Record<string, boolean>;
+    colWidths: Record<string, number>;
+    timeHidden: boolean;
+  };
+  const snapshotRef = useRef<TableSnapshot | null>(null);
+  useLayoutEffect(() => {
+    snapshotRef.current = { columns, customValues, rowHighlights, hiddenRowIds, colWidths, timeHidden };
+  });
+
+  function restore(s: TableSnapshot) {
+    setColumns(s.columns);
+    setCustomValues(s.customValues);
+    setRowHighlights(s.rowHighlights);
+    setHiddenRowIds(s.hiddenRowIds);
+    setColWidths(s.colWidths);
+    setTimeHidden(s.timeHidden);
+  }
+
+  /** Call right before a user edit; the "after" state is captured when it's undone */
+  function record(key?: string) {
+    const before = snapshotRef.current;
+    if (!before || !onHistory) return;
+    let after: TableSnapshot | null = null;
+    onHistory({
+      key,
+      undo: () => {
+        after = snapshotRef.current;
+        restore(before);
+      },
+      redo: () => {
+        if (after) restore(after);
+      },
+    });
+  }
+
+  useEffect(() => {
+    if (!timeHiddenHydrated.current) return;
+    try {
+      localStorage.setItem(timeHiddenStorageKey, timeHidden ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, [timeHidden, timeHiddenStorageKey]);
+
   function setRowHighlight(appId: string, colorKey: string | null) {
+    record();
     setRowHighlights((prev) => {
       const next = { ...prev };
       if (colorKey) next[appId] = colorKey;
@@ -276,6 +684,7 @@ export default function ApplicationsTable({
   }
 
   function setRowHidden(appId: string, hidden: boolean) {
+    record();
     setHiddenRowIds((prev) => {
       const next = { ...prev };
       if (hidden) next[appId] = true;
@@ -292,11 +701,95 @@ export default function ApplicationsTable({
     onDelete(id);
   }
 
-  function formatAnswer(val: unknown) {
-    if (Array.isArray(val)) return val.length > 0 ? val.join(", ") : "—";
-    if (val === null || val === undefined || val === "") return "—";
-    return String(val);
+  // Where the pointer went down, to tell a click from a drag-to-select
+  const rowPointerDown = useRef<{ x: number; y: number } | null>(null);
+
+  function handleRowClick(e: React.MouseEvent, a: AppRow) {
+    const start = rowPointerDown.current;
+    const dragged = start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5;
+    const selecting = Boolean(window.getSelection()?.toString().trim());
+    if (dragged || selecting) return;
+    onSelectApplicant(a);
   }
+
+  const defaultWidth = (id: string) => {
+    const fixed = FIXED_COLUMNS.find((c) => c.id === id);
+    if (fixed) return fixed.width;
+    const custom = columns.find((c) => c.id === id);
+    if (custom?.hidden) return 36;
+    if (custom?.kind === "divider") return 101;
+    if (custom?.kind === "builtin") {
+      return BUILTIN_COLUMNS.find((b) => b.key === custom.builtinKey)?.width ?? 200;
+    }
+    return 200;
+  };
+
+  const widthOf = (id: string) => {
+    if (id === "num") return numColW;
+    if (id === "time" && timeHidden) return 36;
+    const custom = columns.find((c) => c.id === id);
+    // Hidden columns and dividers keep their fixed size
+    if (custom?.hidden || custom?.kind === "divider") return defaultWidth(id);
+    return colWidths[id] ?? defaultWidth(id);
+  };
+
+  function startResize(id: string, e: React.PointerEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startW = widthOf(id);
+    setResizing(true);
+
+    let recorded = false;
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(MIN_COL_W, Math.round(startW + ev.clientX - startX));
+      if (!recorded) {
+        record();
+        recorded = true;
+      }
+      setColWidths((prev) => (prev[id] === next ? prev : { ...prev, [id]: next }));
+    };
+
+    const onUp = () => {
+      setResizing(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  }
+
+  function resetWidth(id: string) {
+    record();
+    setColWidths((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
+  const resizeHandle = (id: string) => (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize column"
+      title="Drag to resize · double-click to reset"
+      onPointerDown={(e) => startResize(id, e)}
+      onDoubleClick={() => resetWidth(id)}
+      onClick={(e) => e.stopPropagation()}
+      className="absolute right-0 top-[8px] bottom-[8px] z-10 w-[8px] cursor-col-resize after:absolute after:inset-y-0 after:right-[3px] after:w-px after:bg-transparent after:content-[''] hover:after:bg-[#A5A5A5]"
+    />
+  );
+
+  const tableWidth =
+    FIXED_COLUMNS.reduce((sum, c) => sum + widthOf(c.id), 0) +
+    shownColumns.reduce((sum, c) => sum + widthOf(c.id), 0) +
+    ACTIONS_COL_W;
 
   // ✅ Find the real answer keys for email/location based on your form definition
   const emailKey = useMemo(
@@ -314,6 +807,16 @@ export default function ApplicationsTable({
     [fields],
   );
 
+  const preferredField = useMemo(
+    () =>
+      fields.find(
+        (field) =>
+          field.field_key === "preferred_name" ||
+          field.label.trim().toLowerCase() === "preferred name",
+      ),
+    [fields],
+  );
+
   function getAppEmail(a: AppRow) {
     return (
       a.applicant.email ??
@@ -321,7 +824,73 @@ export default function ApplicationsTable({
     );
   }
 
-  // Fields already surfaced as their own fixed column — excluded from the
+  const statusLabelOf = (key: string) =>
+    statusOptions.find((o) => o.key === key)?.label ?? key;
+
+  /** The applicant's own value for a built-in column ("" when empty) */
+  function builtinOriginal(a: AppRow, key: BuiltinKey): string {
+    switch (key) {
+      case "notes":
+        return a.organizerNotes ?? "";
+      case "status":
+        return statusLabelOf(a.status);
+      case "first":
+        return a.applicant.firstName ?? "";
+      case "last":
+        return a.applicant.lastName ?? "";
+      case "preferred": {
+        const answers = a.answers ?? {};
+        const v =
+          preferredField &&
+            Object.prototype.hasOwnProperty.call(answers, preferredField.id)
+            ? answers[preferredField.id]
+            : answers[preferredField?.field_key ?? "preferred_name"];
+        if (Array.isArray(v)) return v.join(", ");
+        return v === null || v === undefined ? "" : String(v);
+      }
+      case "business":
+        return a.applicant.businessName ?? "";
+      case "email":
+        return getAppEmail(a) ?? "";
+      case "location":
+        return (
+          a.applicant.location ??
+          (locationKey ? (a.answers?.[locationKey] as string | undefined) : undefined) ??
+          ""
+        );
+      default:
+        return "";
+    }
+  }
+
+  /** Key used to store organizer edits for a field / built-in column */
+  const overrideKeyOf = (c: ColumnConfig) =>
+    c.kind === "builtin" ? `@${c.builtinKey}` : (c.fieldKey as string);
+
+  /** Current text of a cell (organizer edits win) */
+  function columnText(c: ColumnConfig, a: AppRow): string {
+    if (c.kind === "field") {
+      return answerText(answerOverrides, a.id, c.fieldKey as string, a.answers?.[c.fieldKey as string]);
+    }
+    if (c.kind === "builtin") {
+      // Notes and Status are saved on the application itself, not as overrides
+      if (c.builtinKey === "notes" || c.builtinKey === "status") {
+        return builtinOriginal(a, c.builtinKey);
+      }
+      return answerText(answerOverrides, a.id, `@${c.builtinKey}`, builtinOriginal(a, c.builtinKey as BuiltinKey));
+    }
+    return customValues[c.id]?.[a.id] ?? "";
+  }
+
+  /** Answer-style text columns (Notes, Status and Konfolio render their own cells) */
+  const isTextColumn = (c: ColumnConfig) =>
+    c.kind === "field" ||
+    (c.kind === "builtin" &&
+      c.builtinKey !== "konfolio" &&
+      c.builtinKey !== "notes" &&
+      c.builtinKey !== "status");
+
+  // Fields already surfaced as their own built-in column — excluded from the
   // "add column" picker so a question can't be shown twice.
   const fixedFieldKeys = useMemo(
     () =>
@@ -376,19 +945,15 @@ export default function ApplicationsTable({
           fieldKey: f.field_key,
           label: f.label,
           hidden: false,
-          locked: false,
+          locked: !startsUnlocked(f),
         })),
       ]);
     }
   }
 
-  const visibleColumns = useMemo(
-    () => columns.filter((c) => !c.hidden),
-    [columns],
-  );
   const hiddenColumns = useMemo(
-    () => columns.filter((c) => c.hidden),
-    [columns],
+    () => shownColumns.filter((c) => c.hidden),
+    [shownColumns],
   );
 
   // Existing questions not yet turned into a column at all (visible or hidden).
@@ -398,6 +963,7 @@ export default function ApplicationsTable({
   }, [pickableFields, columns]);
 
   function addFieldColumn(field: Field) {
+    record();
     setColumns((prev) => [
       ...prev,
       {
@@ -406,7 +972,7 @@ export default function ApplicationsTable({
         fieldKey: field.field_key,
         label: field.label,
         hidden: false,
-        locked: false,
+        locked: !startsUnlocked(field),
       },
     ]);
     setColumnPickerOpen(false);
@@ -425,13 +991,14 @@ export default function ApplicationsTable({
         .map((s) => s.trim())
         .filter(Boolean);
     }
+    record();
     const newColumn: ColumnConfig = {
       id: uid(),
       kind,
       label:
         kind === "notes" ? "Notes" : kind === "dropdown" ? "Dropdown" : "",
       hidden: false,
-      locked: false,
+      locked: defaultLocked(kind),
       options,
     };
     setColumns((prev) => {
@@ -447,12 +1014,20 @@ export default function ApplicationsTable({
   }
 
   function toggleColumnHidden(id: string) {
+    record();
     setColumns((prev) =>
       prev.map((c) => (c.id === id ? { ...c, hidden: !c.hidden } : c)),
     );
   }
 
+  function toggleTimeHidden() {
+    record();
+    setTimeHidden((v) => !v);
+    setColumnMenuOpenId(null);
+  }
+
   function toggleColumnLocked(id: string) {
+    record();
     setColumns((prev) =>
       prev.map((c) => (c.id === id ? { ...c, locked: !c.locked } : c)),
     );
@@ -460,6 +1035,7 @@ export default function ApplicationsTable({
   }
 
   function copyColumn(id: string) {
+    record();
     setColumns((prev) => {
       const idx = prev.findIndex((c) => c.id === id);
       if (idx === -1) return prev;
@@ -469,11 +1045,11 @@ export default function ApplicationsTable({
         ...source,
         id: copyId,
         label: `${source.label} (copy)`,
-        locked: false,
+        locked: defaultLocked(source.kind),
       };
       const next = [...prev];
       next.splice(idx + 1, 0, copy);
-      if (source.kind !== "field") {
+      if (source.kind === "notes" || source.kind === "dropdown") {
         setCustomValues((prevValues) => ({
           ...prevValues,
           [copyId]: { ...(prevValues[source.id] ?? {}) },
@@ -485,10 +1061,16 @@ export default function ApplicationsTable({
   }
 
   function moveColumn(id: string, direction: -1 | 1) {
+    record();
     setColumns((prev) => {
       const idx = prev.findIndex((c) => c.id === id);
-      const swapWith = idx + direction;
-      if (idx === -1 || swapWith < 0 || swapWith >= prev.length) return prev;
+      if (idx === -1) return prev;
+      // Step over removed columns, which aren't on screen
+      let swapWith = idx + direction;
+      while (swapWith >= 0 && swapWith < prev.length && prev[swapWith].removed) {
+        swapWith += direction;
+      }
+      if (swapWith < 0 || swapWith >= prev.length) return prev;
       const next = [...prev];
       [next[idx], next[swapWith]] = [next[swapWith], next[idx]];
       return next;
@@ -497,15 +1079,31 @@ export default function ApplicationsTable({
 
   function deleteColumn(id: string) {
     const column = columns.find((c) => c.id === id);
+    if (!column || isUndeletable(column)) return;
+
+    if (column.kind === "builtin") {
+      record();
+      if (column.id === column.builtinKey) {
+        // Original Notes/Status: data lives on the applications, so just take the column off
+        setColumns((prev) => prev.map((c) => (c.id === id ? { ...c, removed: true } : c)));
+      } else {
+        // A copy of a built-in: just another view of the same data
+        setColumns((prev) => prev.filter((c) => c.id !== id));
+      }
+      setColumnMenuOpenId(null);
+      return;
+    }
+
     // Dividers hold no data, so there's nothing to confirm losing.
     if (
-      column?.kind !== "divider" &&
+      column.kind !== "divider" &&
       !window.confirm(
         "Delete this column? Any notes or dropdown values entered in it will be lost.",
       )
     ) {
       return;
     }
+    record();
     setColumns((prev) => prev.filter((c) => c.id !== id));
     setCustomValues((prev) => {
       const next = { ...prev };
@@ -515,38 +1113,65 @@ export default function ApplicationsTable({
     setColumnMenuOpenId(null);
   }
 
-  function startRename(column: ColumnConfig) {
-    setEditingColumnId(column.id);
-    setEditingLabel(column.label);
+  /** Puts a removed Notes/Status column back where it was */
+  function restoreColumn(id: string) {
+    record();
+    setColumns((prev) => prev.map((c) => (c.id === id ? { ...c, removed: false } : c)));
+    setColumnPickerOpen(false);
+  }
+
+  function startRename(id: string, label: string) {
+    setEditingColumnId(id);
+    setEditingLabel(label);
     setColumnMenuOpenId(null);
   }
 
   function commitRename() {
-    if (editingColumnId) {
-      const label = editingLabel.trim();
-      setColumns((prev) =>
-        prev.map((c) =>
-          c.id === editingColumnId && label ? { ...c, label } : c,
-        ),
-      );
+    const id = editingColumnId;
+    const label = editingLabel.trim();
+    if (id && label) {
+      const currentLabel = columns.find((c) => c.id === id)?.label;
+      if (label !== currentLabel) {
+        record(`rename:${id}`);
+        setColumns((prev) => prev.map((c) => (c.id === id ? { ...c, label } : c)));
+      }
     }
     setEditingColumnId(null);
   }
 
   function setCustomValue(columnId: string, appId: string, value: string) {
+    record(`cell:${columnId}:${appId}`);
     setCustomValues((prev) => ({
       ...prev,
       [columnId]: { ...(prev[columnId] ?? {}), [appId]: value },
     }));
   }
 
-  const totalColumnCount = 11 + columns.length + 2;
+  const totalColumnCount = FIXED_COLUMNS.length + shownColumns.length + 1;
 
   const visibleApps = useMemo(
     () => (showHiddenRows ? apps : apps.filter((a) => !hiddenRowIds[a.id])),
     [apps, hiddenRowIds, showHiddenRows],
   );
   const hiddenRowCount = apps.filter((a) => hiddenRowIds[a.id]).length;
+
+  // Nothing left hidden: leave "show hidden rows" so the next hide actually hides
+  if (showHiddenRows && hiddenRowCount === 0) {
+    setShowHiddenRows(false);
+  }
+
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    if (!table) return;
+    let max = 0;
+    table.querySelectorAll<HTMLElement>("[data-num-cell]").forEach((el) => {
+      max = Math.max(max, el.offsetWidth);
+    });
+    const next = Math.max(NUM_COL_MIN, Math.ceil(max) + NUM_COL_PAD);
+    // Needs the rendered DOM to measure, so it runs after layout
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNumColW((prev) => (prev === next ? prev : next));
+  }, [visibleApps, hiddenRowIds, hiddenRowCount, showHiddenRows, loading]);
 
   function showCopyToast(message: string) {
     setCopyToast(message);
@@ -581,63 +1206,68 @@ export default function ApplicationsTable({
 
   function copyColumnValues(c: ColumnConfig) {
     setColumnMenuOpenId(null);
-    const values = visibleApps.map((a) =>
-      c.kind === "field"
-        ? formatAnswer(a.answers?.[c.fieldKey as string])
-        : customValues[c.id]?.[a.id],
-    );
-    void copyValuesToClipboard(c.label, values);
+    void copyValuesToClipboard(c.label, visibleApps.map((a) => columnText(c, a)));
   }
 
-  function copyEmails() {
-    void copyValuesToClipboard("email", visibleApps.map(getAppEmail));
-  }
+  // ---- Header pieces ----
+  const renameInput = () => (
+    <input
+      autoFocus
+      value={editingLabel}
+      onChange={(e) => setEditingLabel(e.target.value)}
+      onBlur={commitRename}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commitRename();
+        if (e.key === "Escape") setEditingColumnId(null);
+      }}
+      className="w-full rounded-md border border-zinc-300 px-1.5 py-0.5 text-[13px] font-medium text-zinc-800 outline-none"
+    />
+  );
+
+  const dotsButton = (id: string, label: string) => (
+    <button
+      type="button"
+      aria-label={`${label} column options`}
+      aria-expanded={columnMenuOpenId === id}
+      onClick={() => setColumnMenuOpenId((prev) => (prev === id ? null : id))}
+      className={`absolute right-[12px] top-1/2 flex -translate-y-1/2 items-center rounded-full p-[2px] transition-opacity hover:bg-black/5 focus-visible:opacity-100 ${columnMenuOpenId === id ? "opacity-100" : "opacity-0 group-hover/th:opacity-100"
+        }`}
+    >
+      <ThreeDotsIcon className="h-[18px] w-[18px]" />
+    </button>
+  );
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="isolate flex min-h-0 flex-1 flex-col">
         {errorMsg && (
           <div className="mb-2 shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {errorMsg}
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_0_rgba(0,0,0,0.02)]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[15px] bg-white shadow-[2px_4px_25px_rgba(165,165,165,0.2)]">
           <div className="min-h-0 flex-1 overflow-auto">
-            {/* wider so horizontal scroll works like your screenshot */}
-            <table className="w-full min-w-[1500px] table-fixed text-[14px]">
+            <table
+              ref={tableRef}
+              className={`table-fixed border-separate border-spacing-0 text-[14px] ${resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
+                }`}
+              style={{ width: tableWidth }}
+            >
               <colgroup>
-                <col style={{ width: "56px" }} />
-                <col style={{ width: "210px" }} />
-                <col style={{ width: "220px" }} />
-                <col style={{ width: "180px" }} />
-                <col style={{ width: "140px" }} />
-                <col style={{ width: "140px" }} />
-                <col style={{ width: "170px" }} />
-                <col style={{ width: "200px" }} />
-                <col style={{ width: "260px" }} />
-                <col style={{ width: "200px" }} />
-                <col style={{ width: "140px" }} />
-                {columns.map((c) => (
-                  <col
-                    key={c.id}
-                    style={{
-                      width: c.hidden
-                        ? "36px"
-                        : c.kind === "divider"
-                          ? "24px"
-                          : "200px",
-                    }}
-                  />
+                {FIXED_COLUMNS.map((c) => (
+                  <col key={c.id} style={{ width: widthOf(c.id) }} />
                 ))}
-                <col style={{ width: "44px" }} />
-                <col style={{ width: "44px" }} />
+                {shownColumns.map((c) => (
+                  <col key={c.id} style={{ width: widthOf(c.id) }} />
+                ))}
+                <col style={{ width: ACTIONS_COL_W }} />
               </colgroup>
 
               <thead className="sticky top-0 z-20 whitespace-nowrap">
-                <tr className="bg-zinc-50 text-black/40 border-b border-zinc-200">
-                  <th className="sticky left-0 z-30 bg-zinc-50 px-4 py-2.5 font-medium text-left">
-                    <div className="flex items-center gap-[6px]">
+                <tr className="h-[52px] bg-[#F7F7F7] text-[#262626]">
+                  <th className={`sticky left-0 z-30 h-[52px] bg-[#F7F7F7] px-2 text-center font-normal text-[#A5A5A5] ${thHover}`}>
+                    <div data-num-cell className="inline-flex w-max items-center gap-[6px]">
                       <span>#</span>
                       {hiddenRowCount > 0 && (
                         <button
@@ -660,63 +1290,77 @@ export default function ApplicationsTable({
                       )}
                     </div>
                   </th>
-                  <th className="px-4 py-2.5 font-medium text-left">
-                    Time Submitted
-                  </th>
-                  <th className="px-4 py-2.5 font-medium text-left">Notes</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Status</th>
-                  <th className="px-4 py-2.5 font-medium text-left">First</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Last</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Preferred</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Business</th>
-                  <th className="px-4 py-2.5 font-medium text-left">
-                    <div className="flex items-center gap-[6px]">
-                      <span>Email</span>
+                  {timeHidden ? (
+                    <th className={`h-[52px] px-0 text-center ${thHover}`}>
                       <button
                         type="button"
-                        onClick={copyEmails}
-                        aria-label="Copy emails of visible rows"
-                        title="Copy emails of visible rows"
-                        className="shrink-0 rounded-md p-1 text-black/40 hover:bg-zinc-100 hover:text-zinc-700"
+                        aria-label="Show column Time Submitted"
+                        title="Show Time Submitted"
+                        onClick={toggleTimeHidden}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-black/25 hover:bg-zinc-200 hover:text-zinc-800"
                       >
-                        <Copy size={13} />
+                        <ChevronsLeftRightEllipsis size={14} strokeWidth={1.5} />
                       </button>
-                    </div>
-                  </th>
-                  <th className="px-4 py-2.5 font-medium text-left">Location</th>
-                  <th className="px-4 py-2.5 font-medium text-left">Konfolio</th>
+                    </th>
+                  ) : (
+                    <th className={`group/th relative h-[52px] px-2 text-left font-normal ${thHover}`}>
+                      <div
+                        className={`flex min-w-0 items-center ${
+                          columnMenuOpenId === "time" ? "pr-[26px]" : "group-hover/th:pr-[26px]"
+                        }`}
+                      >
+                        <span className="truncate">Time Submitted</span>
+                      </div>
+                      {dotsButton("time", "Time Submitted")}
 
-                  {columns.map((c, colIndex) => {
+                      {columnMenuOpenId === "time" && (
+                        <div ref={columnMenuRef} className={menuPanel}>
+                          <button type="button" onClick={toggleTimeHidden} className={menuItem}>
+                            <EyeOff size={14} className="shrink-0 text-black/40" />
+                            Hide
+                          </button>
+                        </div>
+                      )}
+
+                      {resizeHandle("time")}
+                    </th>
+                  )}
+
+                  {shownColumns.map((c, colIndex) => {
                     if (c.hidden) {
                       return (
-                        <th key={c.id} className="px-0 py-2.5 text-center">
+                        <th key={c.id} className={`h-[52px] px-0 text-center ${thHover}`}>
                           <button
                             type="button"
                             aria-label={`Show column ${c.label || "divider"}`}
                             title={`Show ${c.label || "divider"}`}
                             onClick={() => toggleColumnHidden(c.id)}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-black/40 hover:bg-zinc-200 hover:text-zinc-800"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-black/25 hover:bg-zinc-200 hover:text-zinc-800"
                           >
-                            <ChevronsLeftRightEllipsis size={14} />
+                            <ChevronsLeftRightEllipsis size={14} strokeWidth={1.5} />
                           </button>
                         </th>
                       );
                     }
+
+                    // Konfolio has no editable content, so its lock doesn't block layout actions
+                    const layoutLocked =
+                      c.locked && !(c.kind === "builtin" && c.builtinKey === "konfolio");
+
                     return (
                       <th
                         key={c.id}
-                        className={`relative py-2.5 font-medium text-left ${
-                          c.kind === "divider" ? "group px-0" : "px-4"
-                        }`}
+                        className={`group/th relative h-[52px] text-left font-normal ${thHover} ${c.kind === "divider" ? "group px-[10px]" : "px-2"
+                          }`}
                       >
                         {c.kind === "divider" ? (
                           <>
-                            <div
-                              className={`mx-auto h-4 w-px bg-zinc-300 ${
-                                c.locked ? "" : "group-hover:invisible"
-                              }`}
+                            <span
+                              aria-hidden
+                              className={`absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10 ${c.locked || viewOnly ? "" : "group-hover:invisible"
+                                }`}
                             />
-                            {!c.locked && (
+                            {!c.locked && !viewOnly && (
                               <button
                                 type="button"
                                 aria-label="Delete divider"
@@ -729,74 +1373,47 @@ export default function ApplicationsTable({
                             )}
                           </>
                         ) : editingColumnId === c.id ? (
-                          <input
-                            autoFocus
-                            value={editingLabel}
-                            onChange={(e) => setEditingLabel(e.target.value)}
-                            onBlur={commitRename}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") commitRename();
-                              if (e.key === "Escape") setEditingColumnId(null);
-                            }}
-                            className="w-full rounded-md border border-zinc-300 px-1.5 py-0.5 text-[13px] font-medium text-zinc-800 outline-none"
-                          />
+                          renameInput()
                         ) : (
-                          <div className="flex items-center justify-between gap-[8px]">
-                            <span className="flex min-w-0 items-center gap-[6px]">
-                              <span className="truncate" title={c.label}>{c.label}</span>
-                              {c.locked && (
-                                <Lock
-                                  size={12}
-                                  aria-label="Locked"
-                                  className="shrink-0 text-black/40"
-                                />
-                              )}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`${c.label} column options`}
-                              onClick={() =>
-                                setColumnMenuOpenId((prev) =>
-                                  prev === c.id ? null : c.id,
-                                )
-                              }
-                              className="shrink-0 text-black/40 hover:text-zinc-700"
+                          <>
+                            <div
+                              className={`flex min-w-0 items-center gap-[6px] ${columnMenuOpenId === c.id ? "pr-[26px]" : "group-hover/th:pr-[26px]"
+                                }`}
                             >
-                              ⋮
-                            </button>
-                          </div>
+                              <span className="truncate" title={c.label}>{c.label}</span>
+                            </div>
+                            {dotsButton(c.id, c.label)}
+                          </>
                         )}
 
                         {columnMenuOpenId === c.id && (
-                          <div
-                            ref={columnMenuRef}
-                            className="absolute left-0 top-[38px] z-40 w-[190px] rounded-xl border border-zinc-200 bg-white p-1 text-left font-normal shadow-lg"
-                          >
+                          <div ref={columnMenuRef} className={menuPanel}>
                             <button
                               type="button"
-                              disabled={c.locked}
-                              onClick={() => startRename(c)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                              disabled={layoutLocked || viewOnly}
+                              onClick={() => startRename(c.id, c.label)}
+                              className={menuItem}
                             >
                               <Pencil size={14} className="shrink-0 text-black/40" />
                               Edit Name
                             </button>
                             <button
                               type="button"
-                              disabled={c.locked}
+                              disabled={layoutLocked}
                               onClick={() => {
                                 toggleColumnHidden(c.id);
                                 setColumnMenuOpenId(null);
                               }}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                              className={menuItem}
                             >
                               <EyeOff size={14} className="shrink-0 text-black/40" />
                               Hide
                             </button>
                             <button
                               type="button"
+                              disabled={viewOnly}
                               onClick={() => toggleColumnLocked(c.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                              className={menuItem}
                             >
                               {c.locked ? (
                                 <LockOpen size={14} className="shrink-0 text-black/40" />
@@ -807,17 +1424,18 @@ export default function ApplicationsTable({
                             </button>
                             <button
                               type="button"
+                              disabled={c.kind === "builtin" && c.builtinKey === "konfolio"}
                               onClick={() => copyColumnValues(c)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                              className={menuItem}
                             >
                               <Copy size={14} className="shrink-0 text-black/40" />
                               Copy Fields
                             </button>
                             <button
                               type="button"
-                              disabled={c.locked}
+                              disabled={c.locked || viewOnly}
                               onClick={() => copyColumn(c.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                              className={menuItem}
                             >
                               <CopyPlus size={14} className="shrink-0 text-black/40" />
                               Duplicate Column
@@ -827,42 +1445,45 @@ export default function ApplicationsTable({
 
                             <button
                               type="button"
-                              disabled={c.locked || colIndex === 0}
+                              disabled={layoutLocked || colIndex === 0}
                               onClick={() => moveColumn(c.id, -1)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                              className={menuItem}
                             >
                               <ArrowLeft size={14} className="shrink-0 text-black/40" />
                               Move Left
                             </button>
                             <button
                               type="button"
-                              disabled={c.locked || colIndex === columns.length - 1}
+                              disabled={layoutLocked || colIndex === shownColumns.length - 1}
                               onClick={() => moveColumn(c.id, 1)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                              className={menuItem}
                             >
                               <ArrowRight size={14} className="shrink-0 text-black/40" />
                               Move Right
                             </button>
                             <button
                               type="button"
+                              disabled={viewOnly}
                               onClick={() => addCustomColumn("notes", c.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                              className={menuItem}
                             >
                               <StickyNote size={14} className="shrink-0 text-black/40" />
                               Add Notes
                             </button>
                             <button
                               type="button"
+                              disabled={viewOnly}
                               onClick={() => addCustomColumn("dropdown", c.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                              className={menuItem}
                             >
                               <ListPlus size={14} className="shrink-0 text-black/40" />
                               Add Dropdown
                             </button>
                             <button
                               type="button"
+                              disabled={viewOnly}
                               onClick={() => addCustomColumn("divider", c.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                              className={menuItem}
                             >
                               <SeparatorVertical size={14} className="shrink-0 text-black/40" />
                               Add Divider
@@ -872,94 +1493,66 @@ export default function ApplicationsTable({
 
                             <button
                               type="button"
+                              disabled={isUndeletable(c) || viewOnly}
+                              title={isUndeletable(c) ? "Built-in columns can be hidden, not deleted" : undefined}
                               onClick={() => deleteColumn(c.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-rose-600 hover:bg-rose-50"
+                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:hover:bg-transparent"
                             >
                               <Trash2 size={14} className="shrink-0" />
                               Delete
                             </button>
                           </div>
                         )}
+
+                        {c.kind !== "divider" && resizeHandle(c.id)}
                       </th>
                     );
                   })}
 
-                  <th className="sticky right-[44px] z-30 bg-zinc-50 px-2 py-2.5 text-center">
-                    <button
-                      className="h-8 w-8 rounded-full hover:bg-zinc-100 text-black/40"
-                      aria-label="Add column"
-                      onClick={() => setColumnPickerOpen((v) => !v)}
-                    >
-                      +
-                    </button>
+                  <th className={`sticky right-0 z-30 h-[52px] bg-[#F7F7F7] px-2 text-center ${thHover}`}>
+                    {!viewOnly && (
+                      <button
+                        className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-[#262626] hover:bg-black/5"
+                        aria-label="Add column"
+                        onClick={() => setColumnPickerOpen((v) => !v)}
+                      >
+                        <PlusIcon />
+                      </button>
+                    )}
 
-                    {columnPickerOpen && (
+                    {columnPickerOpen && !viewOnly && (
                       <div
                         ref={columnPickerRef}
-                        className="absolute right-0 top-[44px] z-40 w-[240px] rounded-xl border border-zinc-200 bg-white p-2 text-left font-normal shadow-lg"
+                        className="absolute right-0 top-[47px] z-40 w-[240px] rounded-xl border border-zinc-200 bg-white p-2 text-left font-normal shadow-lg"
                       >
-                        <p className="px-2 py-1.5 text-xs text-black/40">
-                          Show question as column
-                        </p>
-                        <div className="max-h-[200px] overflow-y-auto">
-                          {addableFields.length === 0 && (
-                            <p className="px-2 py-2 text-xs text-black/40">
-                              All questions are already columns.
-                            </p>
-                          )}
-                          {addableFields.map((f) => (
-                            <button
-                              type="button"
-                              key={f.id}
-                              onClick={() => addFieldColumn(f)}
-                              className="block w-full truncate rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
-                            >
-                              {f.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="my-2 border-t border-zinc-100" />
-                        <p className="px-2 py-1.5 text-xs text-black/40">
-                          New column
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => addCustomColumn("notes")}
-                          className="block w-full rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
-                        >
-                          + Notes
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => addCustomColumn("dropdown")}
-                          className="block w-full rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
-                        >
-                          + Dropdown
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => addCustomColumn("divider")}
-                          className="block w-full rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
-                        >
-                          + Divider
-                        </button>
-
-                        {hiddenColumns.length > 0 && (
+                                                {/* Hidden columns (only when something is hidden) */}
+                        {(timeHidden || hiddenColumns.length > 0) && (
                           <>
-                            <div className="my-2 border-t border-zinc-100" />
                             <p className="px-2 py-1.5 text-xs text-black/40">
                               Hidden columns
                             </p>
                             <div className="max-h-[160px] overflow-y-auto">
+                              {timeHidden && (
+                                <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-black/40">
+                                  <span className="truncate">Time Submitted</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      toggleTimeHidden();
+                                      setColumnPickerOpen(false);
+                                    }}
+                                    className="shrink-0 text-xs text-black/40 underline hover:text-zinc-800"
+                                  >
+                                    Show
+                                  </button>
+                                </div>
+                              )}
                               {hiddenColumns.map((c) => (
                                 <div
                                   key={c.id}
                                   className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-black/40"
                                 >
-                                  <span className="truncate">
-                                    {c.label || "Divider"}
-                                  </span>
+                                  <span className="truncate">{c.label || "Divider"}</span>
                                   <button
                                     type="button"
                                     onClick={() => toggleColumnHidden(c.id)}
@@ -970,21 +1563,69 @@ export default function ApplicationsTable({
                                 </div>
                               ))}
                             </div>
+                            <div className="my-2 border-t border-zinc-100" />
                           </>
                         )}
+
+                        {/* Removed Notes/Status and questions without a column (only when there are any) */}
+                        {(removedColumns.length > 0 || addableFields.length > 0) && (
+                          <>
+                            <p className="px-2 py-1.5 text-xs text-black/40">
+                              Show as column
+                            </p>
+                            <div className="max-h-[200px] overflow-y-auto">
+                              {removedColumns.map((c) => (
+                                <button
+                                  type="button"
+                                  key={c.id}
+                                  onClick={() => restoreColumn(c.id)}
+                                  className="block w-full truncate rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                                >
+                                  {c.label}
+                                </button>
+                              ))}
+                              {addableFields.map((f) => (
+                                <button
+                                  type="button"
+                                  key={f.id}
+                                  onClick={() => addFieldColumn(f)}
+                                  className="block w-full truncate rounded-lg px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                                >
+                                  {f.label}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="my-2 border-t border-zinc-100" />
+                          </>
+                        )}
+
+                        <p className="px-3 py-1.5 text-xs text-black/40">
+                          New column
+                        </p>
+                        <button type="button" onClick={() => addCustomColumn("notes")} className={menuItem}>
+                          <StickyNote size={14} className="shrink-0 text-black/40" />
+                          Notes
+                        </button>
+                        <button type="button" onClick={() => addCustomColumn("dropdown")} className={menuItem}>
+                          <ListPlus size={14} className="shrink-0 text-black/40" />
+                          Dropdown
+                        </button>
+                        <button type="button" onClick={() => addCustomColumn("divider")} className={menuItem}>
+                          <SeparatorVertical size={14} className="shrink-0 text-black/40" />
+                          Divider
+                        </button>
                       </div>
                     )}
                   </th>
-                  <th className="sticky right-0 z-30 bg-zinc-50 px-2 py-2.5" />
                 </tr>
               </thead>
 
-              <tbody className="text-zinc-700">
+              <tbody className="text-[#262626]">
                 {loading && (
                   <tr>
                     <td
                       colSpan={totalColumnCount}
-                      className="px-4 py-10 text-black/40"
+                      className="px-2 py-10 text-black/40"
                     >
                       Loading…
                     </td>
@@ -995,7 +1636,7 @@ export default function ApplicationsTable({
                   <tr>
                     <td
                       colSpan={totalColumnCount}
-                      className="px-4 py-10 text-black/40"
+                      className="px-2 py-10 text-black/40"
                     >
                       No applications yet.
                     </td>
@@ -1003,38 +1644,6 @@ export default function ApplicationsTable({
                 )}
 
                 {visibleApps.map((a, idx) => {
-                  const first = a.applicant.firstName ?? "—";
-                  const last = a.applicant.lastName ?? "—";
-
-                  const preferredField = fields.find(
-  (field) =>
-    field.field_key === "preferred_name" ||
-    field.label.trim().toLowerCase() === "preferred name",
-);
-
-const answers = a.answers ?? {};
-
-const preferredValue =
-  preferredField &&
-  Object.prototype.hasOwnProperty.call(answers, preferredField.id)
-    ? answers[preferredField.id]
-    : answers[preferredField?.field_key ?? "preferred_name"];
-
-const preferred = formatAnswer(preferredValue);
-
-                  const business = a.applicant.businessName ?? "—";
-
-                  const notes = a.organizerNotes || "—";
-
-                  const appEmail = getAppEmail(a) ?? "—";
-
-                  const appLocation =
-                    a.applicant.location ??
-                    (locationKey
-                      ? (a.answers?.[locationKey] as string | undefined)
-                      : undefined) ??
-                    "—";
-
                   const thumb =
                     a.konfolio.thumbnailUrl ??
                     (a.konfolio as any).thumbnail_url ??
@@ -1058,127 +1667,166 @@ const preferred = formatAnswer(preferredValue);
                   return (
                     <tr
                       key={a.id}
-                      onClick={() => onSelectApplicant(a)}
-                      style={
-                        highlight
-                          ? { backgroundColor: highlight.tint }
-                          : undefined
-                      }
-                      className={`border-b border-zinc-100 hover:bg-zinc-50/60 ${
-                        isHidden ? "opacity-50" : ""
-                      }`}
+                      onMouseDown={(e) => {
+                        rowPointerDown.current = { x: e.clientX, y: e.clientY };
+                      }}
+                      onClick={(e) => handleRowClick(e, a)}
+                      style={highlight ? { backgroundColor: highlight.tint } : undefined}
+                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
+                        }`}
                     >
-                      <td className="sticky left-0 z-10 bg-white px-4 py-2.5 text-black/40">
-                        <span className="flex items-center gap-[6px]">
+                      <td className="sticky left-0 z-10 bg-inherit px-2 py-2.5 text-center text-black/40 group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))]">
+                        <span
+                          data-num-cell
+                          className={`inline-flex w-max items-center gap-[6px] tabular-nums ${isHidden ? "opacity-50" : ""}`}
+                        >
                           {idx + 1}
                           {isHidden && (
-                            <EyeOff size={12} aria-label="Hidden row" />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation(); // don't open the drawer
+                                setRowHidden(a.id, false);
+                              }}
+                              aria-label={`Unhide row ${idx + 1}`}
+                              title="Unhide"
+                              className="group/unhide grid place-items-center rounded-[4px] hover:text-[#262626]"
+                            >
+                              <EyeOff size={12} aria-hidden className="group-hover/unhide:hidden" />
+                              <Eye size={12} aria-hidden className="hidden group-hover/unhide:block" />
+                            </button>
                           )}
                         </span>
                       </td>
 
-                      <td className="px-4 py-2.5 text-black/40 whitespace-nowrap">
-                        {formatTimeSubmitted(a.createdAt)}
-                      </td>
+                      {timeHidden ? (
+                        <td className="px-0 py-2.5" />
+                      ) : (
+                        <td className="whitespace-nowrap px-2 py-2.5 text-black/40">
+                          {formatTimeSubmitted(a.createdAt)}
+                        </td>
+                      )}
 
-                      <td className="px-4 py-2.5 text-black/40 truncate">
-                        {notes}
-                      </td>
-
-                      <td
-                        className="px-4 py-2.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="inline-flex items-center rounded-full bg-zinc-100 px-3 py-1.5">
-                          <select
-                            value={a.status}
-                            disabled={updatingId === a.id}
-                            onChange={(e) =>
-                              onStatusChange(a.id, e.target.value as any)
-                            }
-                            className="appearance-none bg-transparent pr-6 text-sm text-zinc-800 outline-none"
-                            aria-label={`Status for row ${idx + 1}`}
-                          >
-                            <option value="pending">Pending</option>
-                            <option value="accepted">Accepted</option>
-                            <option value="rejected">Rejected</option>
-                          </select>
-                          <span className="ml-[-18px] pointer-events-none text-black/40">
-                            ▾
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-2.5">{first}</td>
-                      <td className="px-4 py-2.5">{last}</td>
-                      <td className="px-4 py-2.5">{preferred}</td>
-                      <td className="px-4 py-2.5">{business}</td>
-
-                      <td className="px-4 py-2.5 truncate">{String(appEmail)}</td>
-                      <td className="px-4 py-2.5 truncate">
-                        {String(appLocation)}
-                      </td>
-
-                      <td
-                        className="px-4 py-2.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {publicKonfolioHref ? (
-                          <Link
-                            href={publicKonfolioHref}
-                            className="inline-flex"
-                            aria-label="Open applicant konfolio"
-                          >
-                            <div className="h-12 w-12 rounded-lg bg-zinc-200 overflow-hidden shadow-sm">
-                              {thumb ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={thumb}
-                                  alt=""
-                                  className="h-full w-full object-cover"
-                                  onError={(e) => {
-                                    (
-                                      e.currentTarget as HTMLImageElement
-                                    ).style.display = "none";
-                                  }}
-                                />
-                              ) : (
-                                <div className="h-full w-full grid place-items-center text-[11px] text-black/40">
-                                  —
-                                </div>
-                              )}
-                            </div>
-                          </Link>
-                        ) : (
-                          <div className="h-12 w-12 rounded-lg bg-zinc-200 overflow-hidden shadow-sm grid place-items-center text-[11px] text-black/40">
-                            —
-                          </div>
-                        )}
-                      </td>
-
-                      {columns.map((c) => c.hidden ? (
+                      {shownColumns.map((c) => c.hidden ? (
                         <td key={c.id} className="px-0 py-2.5" />
                       ) : (
                         <td
                           key={c.id}
-                          className="px-4 py-2.5 truncate"
+                          className={c.kind === "divider" ? "relative px-[10px] py-2.5" : "px-2 py-2.5"}
                           onClick={
-                            c.kind === "notes" || c.kind === "dropdown"
+                            c.kind === "notes" ||
+                              c.kind === "dropdown" ||
+                              (c.kind === "builtin" &&
+                                (c.builtinKey === "konfolio" || c.builtinKey === "status"))
                               ? (e) => e.stopPropagation()
                               : undefined
                           }
                         >
-                          {c.kind === "field" &&
-                            formatAnswer(a.answers?.[c.fieldKey as string])}
+                          {isTextColumn(c) && (() => {
+                            const text = columnText(c, a);
+
+                            // Unlocked (and in editing mode): click the text to edit
+                            if (!c.locked && !viewOnly) {
+                              return (
+                                <EditableAnswer
+                                  value={text}
+                                  label={`${c.label} for row ${idx + 1}`}
+                                  onChange={(v) => editAnswer(a.id, overrideKeyOf(c), v)}
+                                />
+                              );
+                            }
+
+                            const value = text || "—";
+                            const href = linkHref(value);
+                            if (!href) return <div className={cellClass(value)}>{value}</div>;
+
+                            return (
+                              <div className="group/link relative">
+                                <a
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className={`${cellText} text-[#262626] underline-offset-2 group-hover/link:underline`}
+                                >
+                                  {value}
+                                </a>
+                                <OpenLinkButton href={href} />
+                              </div>
+                            );
+                          })()}
+
+                          {/* Notes: editable while unlocked (in both modes) */}
+                          {c.kind === "builtin" && c.builtinKey === "notes" && (() => {
+                            const notes = a.organizerNotes || "—";
+                            if (!c.locked && onNotesChange) {
+                              return (
+                                <EditableNotes
+                                  value={a.organizerNotes ?? ""}
+                                  label={`${c.label} for row ${idx + 1}`}
+                                  onSave={(v) => onNotesChange(a.id, v)}
+                                />
+                              );
+                            }
+                            return <div className={cellClass(notes)}>{notes}</div>;
+                          })()}
+
+                          {/* Status: editable while unlocked (in both modes) */}
+                          {c.kind === "builtin" && c.builtinKey === "status" && (
+                            <StatusSelect
+                              value={a.status}
+                              options={statusOptions}
+                              onSaveOptions={saveStatusOptions}
+                              onChange={(s) => onStatusChange(a.id, s)}
+                              disabled={c.locked || updatingId === a.id}
+                              ariaLabel={`${c.label} for row ${idx + 1}`}
+                              className="w-full text-[14px]"
+                            />
+                          )}
+
+                          {c.kind === "builtin" && c.builtinKey === "konfolio" && (
+                            publicKonfolioHref ? (
+                              <Link
+                                href={publicKonfolioHref}
+                                className="group/thumb inline-flex"
+                                aria-label="Open applicant konfolio"
+                              >
+                                <div className="relative h-12 w-[65px] overflow-hidden rounded-lg bg-zinc-200 shadow-sm">
+                                  {thumb ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={thumb}
+                                      alt=""
+                                      className="h-full w-full object-cover transition-[filter] duration-150 group-hover/thumb:grayscale"
+                                      onError={(e) => {
+                                        (e.currentTarget as HTMLImageElement).style.display = "none";
+                                      }}
+                                    />
+                                  ) : (
+                                    <div className="grid h-full w-full place-items-center text-[11px] text-black/40">
+                                      —
+                                    </div>
+                                  )}
+
+                                  {/* Hover overlay */}
+                                  <div className="pointer-events-none absolute inset-0 grid place-items-center bg-white/60 opacity-0 transition-opacity duration-150 group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
+                                    <ExternalLink size={20} strokeWidth={2} className="text-[#262626]" />
+                                  </div>
+                                </div>
+                              </Link>
+                            ) : (
+                              <div className="grid h-12 w-[55px] place-items-center overflow-hidden rounded-lg bg-zinc-200 text-[11px] text-black/40 shadow-sm">
+                                —
+                              </div>
+                            )
+                          )}
 
                           {c.kind === "notes" && (
                             <input
                               type="text"
                               value={customValues[c.id]?.[a.id] ?? ""}
-                              disabled={c.locked}
-                              onChange={(e) =>
-                                setCustomValue(c.id, a.id, e.target.value)
-                              }
+                              disabled={c.locked || viewOnly}
+                              onChange={(e) => setCustomValue(c.id, a.id, e.target.value)}
                               placeholder="—"
                               className="w-full bg-transparent text-[14px] text-zinc-700 outline-none disabled:opacity-60"
                             />
@@ -1187,10 +1835,8 @@ const preferred = formatAnswer(preferredValue);
                           {c.kind === "dropdown" && (
                             <select
                               value={customValues[c.id]?.[a.id] ?? ""}
-                              disabled={c.locked}
-                              onChange={(e) =>
-                                setCustomValue(c.id, a.id, e.target.value)
-                              }
+                              disabled={c.locked || viewOnly}
+                              onChange={(e) => setCustomValue(c.id, a.id, e.target.value)}
                               className="w-full bg-transparent text-[14px] text-zinc-700 outline-none disabled:opacity-60"
                             >
                               <option value="">—</option>
@@ -1203,30 +1849,28 @@ const preferred = formatAnswer(preferredValue);
                           )}
 
                           {c.kind === "divider" && (
-                            <div className="mx-auto h-full w-px bg-zinc-200" />
+                            <span
+                              aria-hidden
+                              className="absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10"
+                            />
                           )}
                         </td>
                       ))}
 
-                      <td className="sticky right-[44px] z-10 bg-white px-2 py-2.5 text-center text-black/40" />
-
                       <td
-                        className={`sticky right-0 bg-white px-2 py-2.5 text-right ${
-                          rowMenuOpenId === a.id ? "z-30" : "z-10"
-                        }`}
+                        className={`sticky right-0 bg-inherit px-2 py-2.5 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${rowMenuOpenId === a.id ? "z-30" : "z-10"
+                          }`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
-                          className="h-8 w-8 rounded-full hover:bg-zinc-100 text-black/40"
+                          className={`mx-auto flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5 ${isHidden ? "opacity-50" : ""}`}
                           aria-label="More actions"
                           onClick={() => {
                             setHighlightSubmenuOpen(false);
-                            setRowMenuOpenId((prev) =>
-                              prev === a.id ? null : a.id,
-                            );
+                            setRowMenuOpenId((prev) => (prev === a.id ? null : a.id));
                           }}
                         >
-                          ⋮
+                          <ThreeDotsIcon />
                         </button>
 
                         {rowMenuOpenId === a.id && (
@@ -1242,29 +1886,29 @@ const preferred = formatAnswer(preferredValue);
                                 className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
                               >
                                 <ExternalLink size={14} className="shrink-0 text-black/40" />
-                                Open portfolio
+                                Open Konfolio
                               </Link>
                             ) : (
                               <span className="flex items-center gap-2 px-3 py-2 text-sm text-black/40">
                                 <ExternalLink size={14} className="shrink-0" />
-                                Open portfolio
+                                Open Konfolio
                               </span>
                             )}
 
                             <button
                               type="button"
-                              onClick={() =>
-                                setHighlightSubmenuOpen((v) => !v)
-                              }
-                              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                              aria-expanded={highlightSubmenuOpen}
+                              onClick={() => setHighlightSubmenuOpen((v) => !v)}
+                              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-zinc-700 outline-none hover:bg-zinc-50 focus-visible:bg-zinc-50"
                             >
                               <span className="flex items-center gap-2">
                                 <Highlighter size={14} className="shrink-0 text-black/40" />
                                 Highlight
                               </span>
-                              <span className="text-black/40">
-                                {highlightSubmenuOpen ? "︿" : "﹀"}
-                              </span>
+                              <ArrowDown
+                                className={`shrink-0 text-black/40 transition-transform ${highlightSubmenuOpen ? "rotate-180" : ""
+                                  }`}
+                              />
                             </button>
                             {highlightSubmenuOpen && (
                               <div className="pb-1">
@@ -1279,8 +1923,11 @@ const preferred = formatAnswer(preferredValue);
                                     className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 pl-6 text-left text-sm text-zinc-700 hover:bg-zinc-50"
                                   >
                                     <span
-                                      className="h-3 w-3 rounded-full border border-black/5"
-                                      style={{ backgroundColor: h.swatch }}
+                                      className="h-3 w-3 rounded-full border"
+                                      style={{
+                                        backgroundColor: h.tint,
+                                        borderColor: `color-mix(in srgb, ${h.swatch} 50%, ${h.tint})`,
+                                      }}
                                     />
                                     {h.label}
                                   </button>
@@ -1319,8 +1966,9 @@ const preferred = formatAnswer(preferredValue);
 
                             <button
                               type="button"
+                              disabled={viewOnly}
                               onClick={() => handleDelete(a.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50"
+                              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:hover:bg-transparent"
                             >
                               <Trash2 size={14} className="shrink-0" />
                               Delete application

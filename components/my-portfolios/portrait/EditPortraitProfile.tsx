@@ -498,11 +498,27 @@ export default function EditPortraitProfile({
   const locationMeasureRef = useRef<HTMLSpanElement | null>(null)
   const [locationPxWidth, setLocationPxWidth] = useState<number>(90)
 
+  // Published: the profile image matches the height of the name / links / tags column
+  const textColRef = useRef<HTMLDivElement | null>(null)
+  const [imgSize, setImgSize] = useState<number | null>(null)
+
+  useLayoutEffect(() => {
+    const el = textColRef.current
+    if (!el || editable) return
+    const measure = () => setImgSize(el.offsetHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [editable])
+
   useLayoutEffect(() => {
     const el = locationMeasureRef.current
     if (!el) return
-    const w = Math.ceil(el.getBoundingClientRect().width)
-    setLocationPxWidth(Math.max(90, w + 2))
+    const measure = () =>
+      setLocationPxWidth(Math.min(238, Math.max(90, Math.ceil(el.offsetWidth) + 2)))
+    measure()
+    document.fonts?.ready.then(measure)
   }, [localLocation])
 
   const activeLinks = useMemo(() => getActiveLinkUrls(linksValue), [linksValue])
@@ -516,13 +532,9 @@ export default function EditPortraitProfile({
     .filter(Boolean)
     .slice(0, 8)
 
-  const mobileProfileClass = mobileCollapsed
-    ? "flex w-full flex-col px-[20px] py-[20px] text-left max-[900px]:flex min-[901px]:hidden"
-    : "hidden"
-
-  const desktopHeaderClass = mobileCollapsed
-    ? "relative hidden w-full py-5 items-center justify-center overflow-visible min-[901px]:flex min-[901px]:pb-[18px] min-[1400px]:pb-[10px]"
-    : "relative hidden w-full py-5 items-center justify-center overflow-visible min-[701px]:flex min-[701px]:pb-[18px] min-[1400px]:pb-[10px]"
+  const headerPad = editable ? "py-5 min-[701px]:pb-[18px] min-[1400px]:pb-[10px]" : "py-[16px]"
+  const desktopHeaderClass = `relative hidden w-full items-center justify-center overflow-visible ${headerPad} ${mobileCollapsed ? "min-[901px]:flex" : "min-[701px]:flex"
+    }`
 
   return (
     <>
@@ -854,7 +866,6 @@ export default function EditPortraitProfile({
       <header className={desktopHeaderClass} style={{ backgroundColor: localBanner }}>
         {editable ? (
           <div className="absolute left-[8px] top-1/2 -translate-y-1/2 z-[20] hidden min-[1300px]:block min-[1200px]:left-[28px]">
-
             <button
               type="button"
               aria-label="Back"
@@ -870,12 +881,16 @@ export default function EditPortraitProfile({
           </div>
         ) : null}
 
-        <div className="w-full max-w-[1182px] h-[102px] flex items-center gap-[20px] px-[24px] min-[1200px]:px-0">
+        <div
+          className={`w-full max-w-[1182px] flex gap-[20px] px-[24px] min-[1200px]:px-0 ${editable ? "min-h-[102px] items-start" : "items-center"
+            }`}
+        >
           <div
             className={[
-              "relative w-[102px] h-[102px] min-w-[102px] shrink-0 bg-white rounded-[11.7339px] overflow-hidden",
+              "relative aspect-square w-[clamp(64px,7vw,102px)] shrink-0 overflow-hidden rounded-[11.5%] bg-white",
               editable ? "cursor-pointer" : "cursor-default",
             ].join(" ")}
+            style={!editable && imgSize ? { width: imgSize } : undefined}
             onDrop={onDrop}
             onDragOver={onDragOver}
           >
@@ -907,13 +922,17 @@ export default function EditPortraitProfile({
                 <div className="w-[40px] h-[40px] text-[#A5A5A5] [&_path]:stroke-[#A5A5A5] [&_path]:fill-[#A5A5A5]">
                   <ImageIcon />
                 </div>
-                {editable && <p className="m-0 w-[90px] text-center text-[10px] leading-[12px] text-black/40">Drop image here or click to open files</p>}
+                {editable && <p className="m-0 w-[88%] text-center text-[10px] leading-[12px] text-black/40">Drop image here or click to open files</p>}
               </div>
             )}
           </div>
 
-          <div className="min-w-0 flex-1 h-[105px] flex items-center gap-[10px]">
-            <div className="min-w-0 flex-1 h-[100px] flex flex-col items-start gap-[15px]">
+          <div className={`min-w-0 flex-1 flex gap-[10px] ${editable ? "items-start" : "items-center"}`}>
+            <div
+              ref={textColRef}
+              className={`min-w-0 flex-1 flex flex-col items-start ${editable ? "min-h-[100px] gap-[15px]" : "gap-[10px]"
+                }`}
+            >
               <div className="w-full h-[21px] flex items-center gap-[10px] pt-[5px]">
                 <PortfolioField label="business name" editable={editable} isDark={bannerIsDark} indicatorPlacement="inline"><input
                   value={localBusiness}
@@ -1013,8 +1032,8 @@ export default function EditPortraitProfile({
               </div>
             </div>
 
-            <div className="flex w-[260px] min-w-[260px] shrink-0 flex-col items-end gap-[15px]">
-              <div className="flex h-[36px] w-full max-w-[205px] items-center justify-end gap-[16px] sm:gap-[30px]">
+            <div className={`flex shrink-0 flex-col items-end ${editable ? "gap-[5px]" : "self-stretch justify-between"}`}>
+              <div className={`flex w-[205px] items-center justify-end gap-[16px] sm:gap-[30px] ${editable ? "h-[36px]" : ""}`}>
                 {editable ? (
                   <div
                     ref={colorButtonsWrapRef}
@@ -1064,7 +1083,7 @@ export default function EditPortraitProfile({
                     ) : null}
                   </div>
                 ) : (
-                  <div className="w-[98px] h-[36px] flex items-center justify-end">
+                  <div className="w-[98px] flex items-center justify-end">
                     <KonfolioLogoInline color={bannerPrimaryColor} />
                   </div>
                 )}
@@ -1090,8 +1109,8 @@ export default function EditPortraitProfile({
                 ) : null}
               </div>
 
-              <div className="w-[260px] h-[54px] flex flex-col items-end justify-center gap-[4px] pt-[4px]">
-                <PortfolioField label="your name" editable={editable} isDark={bannerIsDark}><input
+              <div className={`flex flex-col items-end justify-center gap-[2px] ${editable ? "min-h-[54px] gap-[2px] pt-[4px]" : ""}`}>
+                <PortfolioField label="your name" editable={editable} isDark={bannerIsDark} indicatorPlacement="trailing"><input
                   value={localName}
                   placeholder={NAME_PLACEHOLDER}
                   readOnly={!editable}
@@ -1117,7 +1136,7 @@ export default function EditPortraitProfile({
                     ref={locationMeasureRef}
                     className="absolute -left-[9999px] top-0 whitespace-pre font-inter font-normal text-[15px] leading-[18px]"
                   >
-                    {localLocation}
+                    {localLocation || LOCATION_PLACEHOLDER}
                   </span>
 
                   <PortfolioField label="location" editable={editable} isDark={bannerIsDark} visible={showLocation} onVisibilityChange={onChangeShowLocation}><div className="flex items-center justify-end w-full">

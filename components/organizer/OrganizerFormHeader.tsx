@@ -3,6 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Order, StatusFilter } from "./ApplicationsTable";
+import { ArrowLeft, Eye, Filter, Pencil, Search, X } from "lucide-react";
+import CheckIcon from "@/components/icons/CheckIcon";
+import ArrowDown from "@/components/icons/ArrowDown";
+
+export type ViewModeControls = {
+  viewOnly: boolean;
+  onChange: (viewOnly: boolean) => void;
+};
 
 type FormMeta = {
   id: string;
@@ -29,7 +37,7 @@ function prettyStatus(status?: string | null) {
 function statusDotColor(status?: string | null) {
   switch (status) {
     case "receiving":
-      return "bg-emerald-500";
+      return "bg-[#14B814]";
     case "closed":
       return "bg-rose-500";
     case "limit_reached":
@@ -50,10 +58,22 @@ function statusChipLabel(value: StatusFilter) {
   return STATUS_OPTIONS.find((o) => o.value === value)?.label ?? value;
 }
 
+const selectClass =
+  "h-8 w-full cursor-pointer appearance-none rounded-lg border border-zinc-200 bg-white pl-2 pr-7 text-sm text-zinc-600 outline-none";
+const selectArrowClass =
+  "pointer-events-none absolute right-[10px] top-1/2 -translate-y-1/2";
+  /** Shared look for the header's round icon buttons */
+const iconButtonClass =
+  "flex h-[36px] w-[36px] items-center justify-center rounded-full text-[#A5A5A5] transition-colors hover:bg-black/5 hover:text-[#262626] disabled:text-[#D3D3D3] disabled:hover:bg-transparent";
+/** Active state: white fill, dark icon (open filter, selected mode) */
+const activeClass = "!bg-white !text-[#262626] shadow-[0_2px_10px_rgba(0,0,0,0.08)]";
+const ICON = { size: 20, strokeWidth: 1.5 } as const;
+
 export default function OrganizerFormHeader({
   formId,
   appCount,
   portfolio,
+  viewMode,
   statusFilter,
   onStatusFilterChange,
   searchQuery,
@@ -73,6 +93,7 @@ export default function OrganizerFormHeader({
   formId: string;
   appCount: number;
   portfolio?: PortfolioHeaderControls;
+  viewMode?: ViewModeControls;
   statusFilter: StatusFilter;
   onStatusFilterChange: (value: StatusFilter) => void;
   searchQuery: string;
@@ -138,6 +159,8 @@ export default function OrganizerFormHeader({
       document.removeEventListener("visibilitychange", checkDeadline);
     };
   }, [deadline, form?.status]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const showSearch = searchOpen || searchQuery.length > 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -226,93 +249,123 @@ export default function OrganizerFormHeader({
   const hasActiveFilters = activeChips.length > 0 || order !== "time_submitted";
 
   return (
-    <div className="relative z-10 mb-2 shrink-0 border-b border-zinc-100 py-2 sm:py-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="flex min-w-0 items-start gap-3">
+    <div className="relative z-10 shrink-0 pb-[20px] pt-[24px] font-inter text-[#262626]">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-[16px] gap-y-[8px] self-end lg:w-auto lg:flex-1 lg:flex-nowrap">
           <button
-            className="mt-0.5 shrink-0 text-zinc-500 hover:text-zinc-800"
+            type="button"
+            className="shrink-0 hover:opacity-70"
             aria-label={portfolio ? "Back to applications list" : "Back"}
             title={portfolio ? "Back to applications list" : undefined}
             onClick={portfolio?.onBack ?? (() => window.history.back())}
           >
-            ←
+            <ArrowLeft size={24} strokeWidth={1.5} />
           </button>
 
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-2">
-              {portfolio ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={portfolio.onBack}
-                    title="Back to applications list"
-                    className="min-w-0 truncate text-left text-xl font-semibold leading-tight hover:underline"
-                  >
-                    {loading ? "Loading..." : form?.title || "Untitled Form"}
-                  </button>
-                  <span aria-hidden="true" className="text-zinc-400">/</span>
-                  {portfolio.applicant}
-                </>
-              ) : (
-                <div className="truncate text-xl font-semibold leading-tight" title={form?.title ?? undefined}>
+          {/* Title (truncates first when space runs out) */}
+          <div className="flex min-w-0 flex-1 items-center gap-[16px] text-[18px] leading-[1.4] lg:flex-initial">
+            {portfolio ? (
+              <>
+                <button
+                  type="button"
+                  onClick={portfolio.onBack}
+                  title="Back to applications list"
+                  className="min-w-0 shrink truncate text-left hover:opacity-70"
+                >
                   {loading ? "Loading..." : form?.title || "Untitled Form"}
-                </div>
-              )}
-            </div>
+                </button>
+                <span aria-hidden="true">/</span>
+                {portfolio.applicant}
+              </>
+            ) : (
+              <h1 className="m-0 truncate text-[18px] font-normal leading-[1.4]" title={form?.title ?? undefined}>
+                {loading ? "Loading..." : form?.title || "Untitled Form"}
+              </h1>
+            )}
+          </div>
 
-            <div className="mt-0.5 flex items-center gap-3 whitespace-nowrap text-xs text-zinc-500 sm:text-sm">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-block h-2 w-2 rounded-full ${statusDotColor(effectiveStatus)}`}
-                />
-                <span>
-                  {loading ? "Loading..." : prettyStatus(effectiveStatus)}
-                </span>
-              </div>
-
-              <span>
-                {loading
-                  ? "Loading..."
-                  : `${appCount} application${appCount === 1 ? "" : "s"}`}
-              </span>
-
-              <Link
-                href={`/organizer/forms/${formId}/edit`}
-                className="underline hover:text-zinc-700"
-              >
-                Edit Form
-              </Link>
-            </div>
+          {/* Form status, count, edit link */}
+          <div className="flex w-full shrink-0 flex-wrap items-center gap-x-[16px] gap-y-2 whitespace-nowrap pl-[40px] text-[14px] leading-[1.4] lg:ml-[8px] lg:w-auto lg:flex-nowrap lg:gap-x-[20px] lg:pl-0">
+            <span className="flex items-center gap-[8px]">
+              <span className={`h-[8px] w-[8px] rounded-full ${statusDotColor(effectiveStatus)}`} />
+              {loading ? "Loading..." : prettyStatus(effectiveStatus)}
+            </span>
+            <span className="text-[#A5A5A5]">
+              {loading ? "Loading..." : `${appCount} application${appCount === 1 ? "" : "s"}`}
+            </span>
+            <Link
+              href={`/organizer/forms/${formId}/edit`}
+              className="text-[#A5A5A5] underline underline-offset-[3px] hover:text-[#262626]"
+            >
+              Edit Form
+            </Link>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-[10px] pl-[40px] lg:pl-0">
           {portfolio?.navigation}
-          <div className="relative">
-            <input
-              placeholder="Search applicants"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              className="h-9 w-44 lg:w-56 rounded-full border border-zinc-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-zinc-400"
-            />
-            <span className="absolute left-3 top-2.5 text-zinc-400">⌕</span>
-          </div>
+
+          {/* Search: icon until opened */}
+          {showSearch ? (
+            <div className="relative">
+              <Search
+                size={18}
+                strokeWidth={1.5}
+                aria-hidden
+                className="pointer-events-none absolute left-[12px] top-1/2 -translate-y-1/2 text-[#A5A5A5]"
+              />
+              <input
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onBlur={() => {
+                  if (!searchQuery) setSearchOpen(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    onSearchChange("");
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="Search applicants"
+                aria-label="Search applicants"
+                className="h-[36px] w-[200px] rounded-full bg-white pl-[36px] pr-[12px] text-[14px] outline-none placeholder:text-[#A5A5A5] focus:border-[#262626]/60 lg:w-[240px]"
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              aria-label="Search applicants"
+              onClick={() => setSearchOpen(true)}
+              className={iconButtonClass}
+            >
+              <Search {...ICON} />
+            </button>
+          )}
 
           {visibleChips.map((chip) => (
             <button
               key={chip.key}
+              type="button"
               onClick={chip.onRemove}
-              className="flex h-9 items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-4 text-sm text-zinc-700 hover:bg-zinc-50"
+              title={`Remove "${chip.label}" filter`}
+              className="group flex h-[25px] items-center gap-[6px] rounded-full border border-[#A5A5A5] px-[20px] text-[15px] leading-none hover:border-[#262626]"
             >
               {chip.label}
-              <span className="text-zinc-400">×</span>
+              <X
+                size={12}
+                strokeWidth={1.5}
+                aria-hidden
+                className="-mr-[8px] hidden text-[#A5A5A5] group-hover:block group-focus-visible:block"
+              />
             </button>
           ))}
 
           {extraChipCount > 0 && (
             <button
+              type="button"
               onClick={() => setFilterOpen(true)}
-              className="h-9 rounded-full border border-zinc-200 bg-white px-4 text-sm text-zinc-700 hover:bg-zinc-50"
+              className="flex h-[25px] items-center rounded-full border border-[#A5A5A5] px-[20px] text-[15px] leading-none text-[#A5A5A5] hover:text-[#262626]"
             >
               +{extraChipCount}
             </button>
@@ -320,18 +373,15 @@ export default function OrganizerFormHeader({
 
           <div className="relative">
             <button
+              type="button"
               onClick={() => setFilterOpen((v) => !v)}
               aria-label="Open filters"
               aria-expanded={filterOpen}
-              className={`relative h-9 w-9 rounded-full border hover:bg-zinc-50 ${
-                filterOpen
-                  ? "border-zinc-400 bg-zinc-50"
-                  : "border-zinc-200"
-              }`}
+              className={`${iconButtonClass} relative ${filterOpen ? activeClass : ""}`}
             >
-              ⏷
+              <Filter {...ICON} />
               {hasActiveFilters && (
-                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-zinc-800" />
+                <span className="absolute right-[7px] top-[7px] h-[6px] w-[6px] rounded-full bg-[#262626]" />
               )}
             </button>
 
@@ -341,7 +391,7 @@ export default function OrganizerFormHeader({
                   className="fixed inset-0 z-30"
                   onClick={() => setFilterOpen(false)}
                 />
-                <div className="absolute right-0 top-11 z-40 flex divide-x divide-zinc-100 rounded-2xl border border-zinc-200 bg-white p-5 text-sm shadow-xl">
+                <div className="absolute right-0 top-11 z-40 flex divide-x divide-zinc-100 rounded-2xl bg-white p-5 text-sm shadow-[0_4px_25px_rgba(0,0,0,0.08)]">
                   {/* Order */}
                   <div className="flex w-40 flex-col gap-3 pr-5">
                     <p className="font-medium text-zinc-800">Order</p>
@@ -357,8 +407,8 @@ export default function OrganizerFormHeader({
                           onClick={() => onOrderChange(opt.value)}
                           className="flex items-center gap-2 text-left text-zinc-600 hover:text-zinc-900"
                         >
-                          <span className="w-3 text-zinc-800">
-                            {order === opt.value ? "✓" : ""}
+                          <span className="flex w-3 shrink-0 items-center justify-center">
+                            {order === opt.value && <CheckIcon />}
                           </span>
                           {opt.label}
                         </button>
@@ -389,8 +439,8 @@ export default function OrganizerFormHeader({
                           }
                           className="flex items-center gap-2 text-left text-zinc-600 hover:text-zinc-900"
                         >
-                          <span className="w-3 text-zinc-800">
-                            {statusFilter === opt.value ? "✓" : ""}
+                          <span className="flex w-3 shrink-0 items-center justify-center">
+                            {statusFilter === opt.value && <CheckIcon />}
                           </span>
                           {opt.label}
                         </button>
@@ -410,22 +460,25 @@ export default function OrganizerFormHeader({
                         ×
                       </button>
                     </div>
-                    <select
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) toggleLocation(e.target.value);
-                      }}
-                      className="h-8 rounded-lg border border-zinc-200 bg-white px-2 text-sm text-zinc-600 outline-none"
-                    >
-                      <option value="">Select</option>
-                      {locationOptions
-                        .filter((loc) => !locationFilter.includes(loc))
-                        .map((loc) => (
-                          <option key={loc} value={loc}>
-                            {loc}
-                          </option>
-                        ))}
-                    </select>
+                    <div className="relative">
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) toggleLocation(e.target.value);
+                        }}
+                        className={selectClass}
+                      >
+                        <option value="">Select</option>
+                        {locationOptions
+                          .filter((loc) => !locationFilter.includes(loc))
+                          .map((loc) => (
+                            <option key={loc} value={loc}>
+                              {loc}
+                            </option>
+                          ))}
+                      </select>
+                      <ArrowDown className={`${selectArrowClass} [&_path]:stroke-[#262626]`} />
+                    </div>
                     <div className="flex flex-col gap-2">
                       {locationFilter.map((loc) => (
                         <button
@@ -433,7 +486,9 @@ export default function OrganizerFormHeader({
                           onClick={() => toggleLocation(loc)}
                           className="flex items-center gap-2 text-left text-zinc-600 hover:text-zinc-900"
                         >
-                          <span className="w-3 text-zinc-800">✓</span>
+                          <span className="flex w-3 shrink-0 items-center justify-center">
+                            <CheckIcon />
+                          </span>
                           {loc}
                         </button>
                       ))}
@@ -455,22 +510,25 @@ export default function OrganizerFormHeader({
                         ×
                       </button>
                     </div>
-                    <select
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) toggleMerch(e.target.value);
-                      }}
-                      className="h-8 rounded-lg border border-zinc-200 bg-white px-2 text-sm text-zinc-600 outline-none"
-                    >
-                      <option value="">Select</option>
-                      {merchOptions
-                        .filter((tag) => !merchFilter.includes(tag))
-                        .map((tag) => (
-                          <option key={tag} value={tag}>
-                            {tag}
-                          </option>
-                        ))}
-                    </select>
+                    <div className="relative">
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) toggleMerch(e.target.value);
+                        }}
+                        className={selectClass}
+                      >
+                        <option value="">Select</option>
+                        {merchOptions
+                          .filter((tag) => !merchFilter.includes(tag))
+                          .map((tag) => (
+                            <option key={tag} value={tag}>
+                              {tag}
+                            </option>
+                          ))}
+                      </select>
+                      <ArrowDown className={`${selectArrowClass} [&_path]:stroke-[#262626]`} />
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {merchFilter.map((tag) => (
                         <button
@@ -516,9 +574,43 @@ export default function OrganizerFormHeader({
               </>
             )}
           </div>
+
+          {viewMode && (
+            <div
+              role="radiogroup"
+              aria-label="Mode"
+              className="flex h-[36px] items-center gap-[2px] rounded-full bg-black/[0.04] p-[3px]"
+            >
+              {(
+                [
+                  { value: true, label: "View only", Icon: Eye },
+                  { value: false, label: "Editing", Icon: Pencil },
+                ] as const
+              ).map(({ value, label, Icon }) => {
+                const selected = viewMode.viewOnly === value;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => viewMode.onChange(value)}
+                    className={`flex h-[30px] w-[36px] items-center justify-center rounded-full transition-colors ${
+                      selected
+                        ? "bg-white text-[#262626] shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
+                        : "text-[#A5A5A5] hover:text-[#262626]"
+                    }`}
+                  >
+                    <Icon size={18} strokeWidth={1.5} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
-
     </div>
   );
 }

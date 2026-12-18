@@ -11,6 +11,7 @@ import ApplicationsTable, {
 } from "@/components/organizer/ApplicationsTable";
 import ApplicationDrawer from "@/components/organizer/ApplicationDrawer";
 import OrganizerFormHeader, { type PortfolioHeaderControls } from "@/components/organizer/OrganizerFormHeader";
+import useUndoHistory from "@/hooks/useUndoHistory";
 
 export default function OrganizerFormPage() {
   const params = useParams();
@@ -32,6 +33,30 @@ export default function OrganizerFormPage() {
     null,
   );
 
+  // View only vs editing, remembered per form
+  const viewModeKey = `konfolio_view_only_${formId}`;
+  const [viewOnly, setViewOnly] = useState(false);
+
+  useEffect(() => {
+    try {
+      // localStorage only exists after mount
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setViewOnly(localStorage.getItem(viewModeKey) === "1");
+    } catch {
+      // ignore storage errors
+    }
+  }, [viewModeKey]);
+
+  function changeViewOnly(next: boolean) {
+    setViewOnly(next);
+    try {
+      localStorage.setItem(viewModeKey, next ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  const undoHistory = useUndoHistory();
   async function load() {
     setLoading(true);
     setErrorMsg(null);
@@ -59,7 +84,8 @@ export default function OrganizerFormPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formId]);
 
-  async function updateStatus(id: string, status: AppRow["status"]) {
+  /** Saves a status; returns whether it succeeded */
+  async function updateStatus(id: string, status: string) {
     setUpdatingId(id);
     setErrorMsg(null);
 
@@ -74,10 +100,55 @@ export default function OrganizerFormPage() {
 
     if (!res.ok) {
       setErrorMsg(json?.error ?? "Failed to update status");
-      return;
+      return false;
     }
 
     setApps((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+    return true;
+  }
+
+  /** User-initiated status change: saved, then added to undo history */
+  async function changeStatus(id: string, status: string) {
+    const prev = apps.find((a) => a.id === id)?.status;
+    if (prev === undefined || prev === status) return;
+    if (await updateStatus(id, status)) {
+      undoHistory.push({
+        undo: () => void updateStatus(id, prev),
+        redo: () => void updateStatus(id, status),
+      });
+    }
+  }
+
+    /** Saves notes optimistically; reverts and returns false if the save fails */
+  async function saveNotes(id: string, notes: string, revertTo: string) {
+    setErrorMsg(null);
+    setApps((prev) => prev.map((a) => (a.id === id ? { ...a, organizerNotes: notes } : a)));
+
+    const res = await fetch(`/api/applications/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notes }),
+    });
+
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      setApps((prev) => prev.map((a) => (a.id === id ? { ...a, organizerNotes: revertTo } : a)));
+      setErrorMsg(json?.error ?? "Failed to save notes");
+      return false;
+    }
+    return true;
+  }
+
+  /** User-edited notes from the table: saved, then added to undo history */
+  async function changeNotes(id: string, notes: string) {
+    const prev = apps.find((a) => a.id === id)?.organizerNotes ?? "";
+    if (prev === notes) return;
+    if (await saveNotes(id, notes, prev)) {
+      undoHistory.push({
+        undo: () => void saveNotes(id, prev, notes),
+        redo: () => void saveNotes(id, notes, prev),
+      });
+    }
   }
 
   function handleDrawerUpdate(id: string, updates: Partial<AppRow>) {
@@ -213,6 +284,7 @@ export default function OrganizerFormPage() {
       formId={formId}
       portfolio={portfolio}
       appCount={apps.length}
+      viewMode={{ viewOnly, onChange: changeViewOnly }}
       statusFilter={statusFilter}
       onStatusFilterChange={setStatusFilter}
       searchQuery={searchQuery}
@@ -234,18 +306,21 @@ export default function OrganizerFormPage() {
   );
 
   return (
-    <div className="flex h-dvh min-h-[360px] flex-col bg-white text-zinc-900">
+    <div className="flex h-dvh min-h-[360px] flex-col bg-[#F7F7F7] text-[#262626]">
       <div className="shrink-0"><Navbar /></div>
 
       <div className="flex min-h-0 w-full flex-1 flex-col px-3 sm:px-6 lg:px-20">
         {selectedApp ? (
           <ApplicationDrawer
+            formId={formId}
             app={apps.find((app) => app.id === selectedApp.id) ?? selectedApp}
             fields={fields}
             allApplicants={filteredApps}
             onUpdate={handleDrawerUpdate}
             onClose={() => setSelectedApp(null)}
             renderHeader={renderHeader}
+            onHistory={undoHistory.push}
+            viewOnly={viewOnly}
           />
         ) : renderHeader()}
 
@@ -257,9 +332,12 @@ export default function OrganizerFormPage() {
             loading={loading}
             errorMsg={errorMsg}
             updatingId={updatingId}
-            onStatusChange={updateStatus}
+            onStatusChange={changeStatus}
             onSelectApplicant={setSelectedApp}
             onDelete={deleteApplication}
+            onHistory={undoHistory.push}
+            onNotesChange={changeNotes}
+            viewOnly={viewOnly}
           />
         </div>
       </div>
