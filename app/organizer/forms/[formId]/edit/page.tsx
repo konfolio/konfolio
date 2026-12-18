@@ -934,7 +934,7 @@ export default function EditOrganizerFormPage() {
         {/* Header */}
         <div className="px-[25px] pt-[15px] sm:px-10 lg:px-[150px]">
           <div className="mx-auto flex w-full max-w-[1212px] flex-wrap items-center justify-between gap-4">
-            <div className="flex min-w-0 items-center gap-[16px] font-inter text-[#262626]">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-[16px] font-inter text-[#262626] lg:w-auto lg:flex-1 lg:flex-nowrap">
               <Link
                 href={`/organizer/forms/${formId}`}
                 aria-label="Back to applications"
@@ -944,7 +944,7 @@ export default function EditOrganizerFormPage() {
               </Link>
 
               {/* Title (truncates first when space runs out) */}
-              <div className="flex min-w-0 items-center gap-[16px] text-[18px] leading-[1.4]">
+              <div className="flex min-w-0 flex-1 items-center gap-[16px] text-[18px] leading-[1.4] lg:flex-initial">
                 <Link
                   href={`/organizer/forms/${formId}`}
                   title={formData?.title ?? undefined}
@@ -957,7 +957,7 @@ export default function EditOrganizerFormPage() {
               </div>
 
               {/* Form status, count, edit link */}
-              <div className="ml-[8px] flex shrink-0 items-center gap-[20px] self-end whitespace-nowrap text-[14px] leading-[1.4]">
+              <div className="flex w-full shrink-0 flex-wrap items-center gap-x-[20px] gap-y-2 pl-[40px] text-[14px] leading-[1.4] lg:ml-[8px] lg:w-auto lg:flex-nowrap lg:pl-0">
                 <span className="flex items-center gap-[8px]">
                   <span className={`h-[8px] w-[8px] rounded-full ${statusDotColor(formData?.status)}`} />
                   {prettyStatus(formData?.status)}
@@ -972,7 +972,7 @@ export default function EditOrganizerFormPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-[10px]">
+            <div className="flex max-w-full flex-wrap items-center gap-[10px]">
               <div className="mr-[6px] flex items-center gap-[4px]">
                 <button
                   type="button"
