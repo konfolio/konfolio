@@ -101,7 +101,7 @@ const FEATURES: Feature[] = [
     },
     {
         icon: "sliders",
-        title: "One layout, every alley",
+        title: "Everything is always there",
         body: "Applicants can swap pieces and add links, but the information you need is always on every portfolio.",
     },
 ];
@@ -140,28 +140,28 @@ const PLANS: Plan[] = [
     {
         icon: "team",
         title: "Shared form access",
-        status: "Next up v.2",
+        status: "V.2",
         tone: "next",
         body: "Invite co-organizers to the same form, so the whole team reviews, takes notes and decides in one place.",
     },
     {
         icon: "template",
         title: "Custom template",
-        status: "Next up v.2",
+        status: "V.2",
         tone: "next",
         body: "Your alley's own portfolio layout. Applicants use it for free when they apply to your event.",
     },
     {
         icon: "table",
         title: "Shared table template",
-        status: "Next up v.2",
+        status: "V.2",
         tone: "next",
         body: "Artists splitting a table apply together with one joint portfolio, instead of two half-filled ones.",
     },
     {
         icon: "receipt",
         title: "Payments and invoices",
-        status: "Next up v.2",
+        status: "V.2",
         tone: "next",
         body: "Collect table fees and add-ons right in the form, or make an invoice and we'll track payments for you.",
     },
@@ -335,7 +335,6 @@ function useReveal() {
 function Hero() {
     return (
         <section className="hero" id="top">
-            <div className="hero-bg" aria-hidden="true" />
             <div className="wrap hero-inner">
                 {/*
         <span className="eyebrow">
@@ -357,16 +356,10 @@ function Hero() {
                     <a href="#reviewers" className="btn btn-primary">
                         Ready to make my form <span aria-hidden="true">→</span>
                     </a>
-                    <a href="#how" className="btn btn-ghost-light">
+                    <a href="#how" className="btn btn-dark">
                         Make my Konfolio
                     </a>
                 </div>
-
-                <ul className="hero-facts">
-                    <li><Check /> Free to build</li>
-                    <li><Check /> Public link accessing</li>
-                    <li><Check /> Art-forward reviews</li>
-                </ul>
             </div>
 
             <div className="hero-stage" aria-hidden="true">
@@ -539,12 +532,6 @@ function SpeedSection() {
                             </li>
                         ))}
                     </ul>
-
-                    <ul className="ticks">
-                        <li><Check /> <span><b>See the art, not just the words</b></span></li>
-                        <li><Check /> <span><b>Similar formats for quick reviews</b></span></li>
-                        <li><Check /> <span><b>0 downloads and no waiting</b></span></li>
-                    </ul>
                 </div>
             </div>
         </section>
@@ -619,7 +606,6 @@ function FirstPortfolio() {
                     />
                     <div className="split-labels">
                         <span className="split-word">Blank template</span>
-                        <span className="split-hint">↑ drag the slider</span>
                         <span className="split-word">Their Konfolio</span>
                     </div>
                 </div>
@@ -675,7 +661,7 @@ function Steps() {
 
 function Plans() {
     return (
-        <section className="section section-ink" id="plans">
+        <section className="section" id="plans">
             <div className="wrap">
                 <div className="section-head section-head--split" data-reveal>
                     <div>
@@ -693,12 +679,12 @@ function Plans() {
                             data-reveal
                             style={{ "--d": `${i * 90}ms` } as StyleVars}
                         >
-                            <div className="plan-top">
-                                <span className="plan-ico"><PlanIcon name={p.icon} /></span>
-                                <span className={`plan-status ${p.tone}`}>{p.status}</span>
+                            <span className="plan-ico"><PlanIcon name={p.icon} /></span>
+                            <div className="plan-body">
+                                <h3>{p.title}</h3>
+                                <p>{p.body}</p>
                             </div>
-                            <h3>{p.title}</h3>
-                            <p>{p.body}</p>
+                            <span className={`plan-status ${p.tone}`}>{p.status}</span>
                         </article>
                     ))}
                 </div>
@@ -858,15 +844,10 @@ function FinalCta() {
                             <a href="#reviewers" className="btn btn-primary">
                                 Ready to make my form <span aria-hidden="true">→</span>
                             </a>
-                            <a href="#how" className="btn btn-ghost-light">
+                            <a href="#how" className="btn btn-dark">
                                 Make my Konfolio
                             </a>
                         </div>
-                        <ul className="hero-facts cta-facts">
-                            <li><Check /> Free to build</li>
-                            <li><Check /> Public link accessing</li>
-                            <li><Check /> Art-forward reviews</li>
-                        </ul>
                     </div>
 
                     <img

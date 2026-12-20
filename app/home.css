@@ -151,37 +151,6 @@ html:has(.kf-home) body {
   border-block: 1px solid rgba(11, 11, 13, 0.05);
 }
 
-.kf-home .section-ink {
-  position: relative;
-  overflow: hidden;
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.kf-home .section-ink::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(46% 52% at 8% 6%, rgba(120, 139, 232, 0.24), transparent 70%),
-    radial-gradient(42% 48% at 96% 94%, rgba(70, 85, 184, 0.3), transparent 70%);
-}
-
-.kf-home .section-ink::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.05;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.7'/%3E%3C/svg%3E");
-}
-
-.kf-home .section-ink>.wrap {
-  position: relative;
-  z-index: 1;
-}
-
 .kf-home .section-cta {
   background: linear-gradient(180deg, var(--accent-wash) 0%, #e2e8fb 100%);
 }
@@ -226,16 +195,6 @@ html:has(.kf-home) body {
   color: var(--accent-deep);
 }
 
-.kf-home .hero h1 em,
-.kf-home .section-ink h2 em,
-.kf-home .cta-panel h2 em {
-  color: var(--accent-soft);
-}
-
-.kf-home .section-ink h2 {
-  color: var(--paper);
-}
-
 .kf-home .h2-line {
   white-space: nowrap;
 }
@@ -261,10 +220,6 @@ html:has(.kf-home) body {
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: var(--accent);
-}
-
-.kf-home .section-ink .section-sub {
-  color: rgba(255, 255, 255, 0.7);
 }
 
 .kf-home .section-head {
@@ -331,25 +286,37 @@ html:has(.kf-home) body {
   background: #5a6cd4;
   border-color: #5a6cd4;
   color: #fff;
-  box-shadow: 0 2px 0 rgba(11, 11, 13, 0.22);
+  box-shadow: none;
 }
 
 .kf-home .btn-primary:hover {
   background: var(--accent-deep);
   border-color: var(--accent-deep);
   transform: translateY(-2px);
-  box-shadow: 0 14px 28px -14px rgba(70, 85, 184, 0.8);
 }
 
-.kf-home .btn-ghost-light {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #fff;
+.kf-home .btn-dark {
+  background: transparent;
+  border-color: #c9c9cf;
+  border-width: 1.5px;
+  padding: 14.5px 22.5px;
+  color: var(--ink);
 }
 
-.kf-home .btn-ghost-light:hover {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(255, 255, 255, 0.6);
+.kf-home .btn-dark:hover {
+  background: rgba(11, 11, 13, 0.05);
+  border-color: #c9c9cf;
+  transform: translateY(-2px);
+}
+
+.kf-home .btn-outline {
+  background: var(--card);
+  border-color: rgba(11, 11, 13, 0.16);
+  color: var(--ink);
+}
+
+.kf-home .btn-outline:hover {
+  border-color: rgba(11, 11, 13, 0.4);
   transform: translateY(-2px);
 }
 
@@ -394,33 +361,6 @@ html:has(.kf-home) body {
   width: 14px;
   height: 14px;
   flex: none;
-}
-
-.kf-home .ticks {
-  display: grid;
-  gap: 3px;
-  margin-top: 24px;
-}
-
-.kf-home .ticks li {
-  display: grid;
-  grid-template-columns: 16px 1fr;
-  gap: 10px;
-  font-size: 14.5px;
-  line-height: 1.55;
-  color: var(--ink-3);
-}
-
-.kf-home .ticks .ico {
-  width: 14px;
-  height: 14px;
-  margin-top: 3px;
-  color: var(--accent-deep);
-}
-
-.kf-home .ticks b {
-  font-weight: 600;
-  color: var(--ink);
 }
 
 /* ------------------------------------------------------------------ */
@@ -470,30 +410,26 @@ html:has(.kf-home) body {
   overflow: hidden;
   margin-top: 0;
   padding: calc(var(--home-nav-h, 70px) + var(--hero-gap)) 0 0;
-  background: var(--ink);
-  color: var(--paper);
+  background: linear-gradient(180deg, #fff 0%, var(--paper) 100%);
+  color: var(--ink);
 }
 
-.kf-home .hero-bg {
-  position: absolute;
-  inset: -20% -10% 0;
-  pointer-events: none;
-  background:
-    radial-gradient(48% 46% at 50% 8%, rgba(120, 139, 232, 0.36), transparent 70%),
-    radial-gradient(34% 36% at 4% 62%, rgba(70, 85, 184, 0.3), transparent 72%),
-    radial-gradient(36% 36% at 98% 50%, rgba(154, 168, 240, 0.2), transparent 72%);
-  animation: kf-fade 1.2s ease both;
+.kf-home .hero .lede {
+  max-width: 62ch;
+  margin-top: 24px;
+  color: #4a4a52;
+  text-wrap: pretty;
 }
 
-.kf-home .hero-bg::after {
+.kf-home .hero-stage::after {
   content: "";
   position: absolute;
-  inset: 0;
-  opacity: 0.35;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px);
-  background-size: 24px 24px;
-  -webkit-mask-image: radial-gradient(50% 44% at 50% 24%, #000, transparent 76%);
-  mask-image: radial-gradient(50% 44% at 50% 24%, #000, transparent 76%);
+  inset: auto 0 0 0;
+  z-index: 5;
+  height: 85%;
+  pointer-events: none;
+  /* opacity: 0.7; */
+  background: linear-gradient(180deg, rgba(244, 244, 246, 0), var(--paper) 72%);
 }
 
 .kf-home .hero-inner {
@@ -516,42 +452,12 @@ html:has(.kf-home) body {
   white-space: nowrap;
 }
 
-.kf-home .hero .lede {
-  max-width: 62ch;
-  margin-top: 24px;
-  color: rgba(255, 255, 255, 0.74);
-  text-wrap: pretty;
-}
-
 .kf-home .hero-cta {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
   margin-top: 32px;
-}
-
-.kf-home .hero-facts {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px 24px;
-  margin-top: 28px;
-}
-
-.kf-home .hero-facts li {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 14.5px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.82);
-}
-
-.kf-home .hero-facts .ico {
-  width: 13px;
-  height: 13px;
-  color: var(--accent-soft);
 }
 
 /* Portfolio fan: height follows card size so the cards always run past the bottom */
@@ -564,20 +470,10 @@ html:has(.kf-home) body {
   overflow: hidden;
 }
 
-.kf-home .hero-stage::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  z-index: 5;
-  height: 85%;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(11, 11, 13, 0), var(--ink) 88%);
-}
-
 .kf-home .hero-fan {
   display: flex;
   justify-content: center;
-  padding: 6px 24px 0;
+  padding: 28px 24px 0;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
 }
@@ -587,13 +483,18 @@ html:has(.kf-home) body {
   margin: 0;
   transform: rotate(var(--r)) translateY(var(--y));
   transform-origin: 50% 100%;
+  transition: transform 0.25s ease;
   animation: kf-rise-far 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   animation-delay: calc(600ms + var(--i, 0) * 160ms);
 }
 
-/* Overlap each card by 45% of its width; later cards sit in front */
 .kf-home .hero-fan figure+figure {
   margin-left: calc(var(--fan-w) * -0.45);
+}
+
+.kf-home .hero-fan figure:hover {
+  z-index: 5;
+  transform: rotate(var(--r)) translateY(calc(var(--y) - 12px));
 }
 
 .kf-home .hero-fan img {
@@ -601,9 +502,9 @@ html:has(.kf-home) body {
   aspect-ratio: 2380 / 1546;
   object-fit: cover;
   object-position: top center;
-  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 18px;
-  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(11, 11, 13, 0.08);
+  box-shadow: 0 24px 50px -24px rgba(11, 11, 13, 0.35);
 }
 
 @keyframes kf-rise {
@@ -879,7 +780,7 @@ html:has(.kf-home) body {
 .kf-home .chores {
   display: grid;
   gap: 2px;
-  margin-top: 30px;
+  margin-top: 20px;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -1426,9 +1327,9 @@ html:has(.kf-home) body {
 }
 
 .kf-home .split-labels {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   margin-top: 12px;
 }
@@ -1444,13 +1345,6 @@ html:has(.kf-home) body {
   text-transform: uppercase;
   white-space: nowrap;
   color: var(--ink-3);
-}
-
-.kf-home .split-hint {
-  margin: 0;
-  text-align: center;
-  font-size: 14.5px;
-  color: var(--muted);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1561,12 +1455,14 @@ html:has(.kf-home) body {
 
 .kf-home .plan-card {
   display: grid;
-  align-content: start;
-  gap: 10px;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
   padding: 24px 26px 26px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--line);
   border-radius: 22px;
-  background: #14151b;
+  background: var(--card);
+  box-shadow: 8px 8px 32px rgba(11, 11, 13, 0.07);
 }
 
 /* Keep both the scroll-in and the hover lift */
@@ -1581,15 +1477,13 @@ html:has(.kf-home) body {
 
 .kf-home .plan-card:hover {
   transform: translateY(-3px);
-  border-color: rgba(154, 168, 240, 0.45);
+  border-color: var(--accent-soft);
 }
 
-.kf-home .plan-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
+.kf-home .plan-body {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
 }
 
 .kf-home .plan-ico {
@@ -1597,10 +1491,10 @@ html:has(.kf-home) body {
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(70, 85, 184, 0.16);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--accent-soft);
+  background: var(--accent-wash);
+  color: var(--accent-deep);
 }
 
 .kf-home .plan-ico .ico {
@@ -1611,53 +1505,43 @@ html:has(.kf-home) body {
 .kf-home .plan-status {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
   padding: 5px 11px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--line);
   border-radius: 999px;
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   white-space: nowrap;
-  color: rgba(255, 255, 255, 0.72);
-}
-
-.kf-home .plan-status::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
+  color: var(--muted);
 }
 
 .kf-home .plan-status.next {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--ink);
+  color: #fff;
 }
 
 .kf-home .plan-status.planned {
-  border-color: rgba(154, 168, 240, 0.55);
-  color: var(--accent-soft);
+  border-color: var(--accent-soft);
+  color: var(--accent-deep);
 }
 
 .kf-home .plan-status.exploring {
   border-style: dashed;
-  color: rgba(255, 255, 255, 0.6);
 }
 
 .kf-home .plan-card h3 {
   font-size: 1.32rem;
   letter-spacing: -0.02em;
-  color: var(--paper);
+  color: var(--ink);
 }
 
 .kf-home .plan-card p {
   max-width: 48ch;
   font-size: 14.5px;
   line-height: 1.6;
-  color: rgba(255, 255, 255, 0.68);
+  color: #4a4a52;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1909,24 +1793,17 @@ html:has(.kf-home) body {
   align-items: center;
   padding: clamp(28px, 5vw, 64px);
   overflow: hidden;
+  border: 1px solid var(--line);
   border-radius: 34px;
-  background:
-    radial-gradient(60% 80% at 88% 12%, rgba(120, 139, 232, 0.36), transparent 70%),
-    radial-gradient(46% 60% at 0% 100%, rgba(70, 85, 184, 0.34), transparent 70%),
-    var(--ink);
-  box-shadow: var(--shadow-md);
-  color: var(--paper);
-}
-
-.kf-home .cta-copy {
-  position: relative;
-  z-index: 1;
+  background: var(--white);
+  box-shadow: 8px 8px 32px rgba(11, 11, 13, 0.07);
+  color: var(--ink);
 }
 
 .kf-home .cta-panel h2 {
   max-width: 15ch;
   margin-top: 0;
-  color: var(--paper);
+  color: var(--ink);
 }
 
 .kf-home .cta-panel p {
@@ -1934,7 +1811,12 @@ html:has(.kf-home) body {
   margin-top: 16px;
   font-size: 16px;
   line-height: 1.62;
-  color: rgba(255, 255, 255, 0.72);
+  color: #4a4a52;
+}
+
+.kf-home .cta-copy {
+  position: relative;
+  z-index: 1;
 }
 
 .kf-home .cta-actions {
@@ -1944,11 +1826,6 @@ html:has(.kf-home) body {
   margin-top: 28px;
 }
 
-.kf-home .cta-facts {
-  justify-content: flex-start;
-  margin-top: 22px;
-}
-
 .kf-home .cta-img {
   position: relative;
   z-index: 1;
@@ -1956,7 +1833,7 @@ html:has(.kf-home) body {
   width: 100%;
   max-width: 560px;
   height: auto;
-  filter: drop-shadow(7px 7px 35px rgba(255, 255, 255, 0.15));
+  filter: drop-shadow(6px 6px 20px rgba(11, 11, 13, 0.06));
 }
 
 /* ------------------------------------------------------------------ */
@@ -2069,10 +1946,6 @@ html:has(.kf-home) body {
     white-space: normal;
   }
 
-  .kf-home .hero-bg::after {
-    background-size: 20px 20px;
-  }
-
   .kf-home .eyebrow {
     padding: 7px 13px 7px 11px;
     font-size: 0.72rem;
@@ -2120,6 +1993,15 @@ html:has(.kf-home) body {
     border-radius: 22px;
   }
 
+  .kf-home .plan-card {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+
+  .kf-home .plan-status {
+    grid-column: 2;
+    justify-self: start;
+  }
+
   .kf-home .plans-grid {
     grid-template-columns: 1fr;
   }
@@ -2159,7 +2041,6 @@ html:has(.kf-home) body {
     transition: none;
   }
 
-  .kf-home .hero-bg,
   .kf-home .hero-inner>*,
   .kf-home .hero-fan figure,
   .kf-home .marquee-track,
