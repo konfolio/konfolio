@@ -257,7 +257,7 @@ export default function ReviewPrototype() {
                 </div>
             </div>
 
-            <p className="rp-hint">Scroll or use ↑ ↓ buttons to look through applicants</p>
+            <p className="rp-hint">Scroll or use ↑ ↓ </p>
         </>
     );
 }
