@@ -101,7 +101,7 @@ export async function GET(
   const { data, error } = await supabase
     .from("alley_applications")
     .select(`
-      id, status, created_at, answers, applicant_id, konfolio_id, organizer_notes,
+      id, status, created_at, answers, applicant_id, konfolio_id, organizer_notes, konfolio_snapshot,
       profiles:applicant_id (
         id, first_name, last_name, preferred_name,
         business_name, business_slug, location, profile_image_url,
@@ -201,7 +201,7 @@ export async function GET(
 
       const val =
         f.id !== undefined &&
-        Object.prototype.hasOwnProperty.call(rawAnswers, f.id)
+          Object.prototype.hasOwnProperty.call(rawAnswers, f.id)
           ? rawAnswers[f.id]
           : rawAnswers[f.field_key];
 
@@ -231,10 +231,16 @@ export async function GET(
       row.profiles?.merch_tags,
     );
 
-    const konfolio =
+    const liveKonfolio =
       row.konfolios ??
       fallbackKonfolioByApplicant[row.applicant_id] ??
       null;
+
+    // The portfolio as it was when they applied; older applications have none and use the live one
+    const snapshot =
+      row.konfolio_snapshot && typeof row.konfolio_snapshot === "object"
+        ? row.konfolio_snapshot
+        : null;
 
     return {
       id: row.id,
@@ -277,13 +283,14 @@ export async function GET(
         tags,
       },
       konfolio: {
-        id: konfolio?.id ?? null,
-        template: konfolio?.template ?? null,
-        thumbnailUrl: konfolio?.thumbnail_url ?? null,
-        thumbnail_url: konfolio?.thumbnail_url ?? null,
-        portfolioSlug: konfolio?.portfolio_slug ?? null,
-        portfolio_slug: konfolio?.portfolio_slug ?? null,
-        content: konfolio?.content ?? null,
+        id: snapshot?.id ?? liveKonfolio?.id ?? null,
+        template: snapshot?.template ?? liveKonfolio?.template ?? null,
+        thumbnailUrl: snapshot?.thumbnail_url ?? liveKonfolio?.thumbnail_url ?? null,
+        thumbnail_url: snapshot?.thumbnail_url ?? liveKonfolio?.thumbnail_url ?? null,
+        // The "Open Konfolio" link always goes to the live page (and keeps working if the URL changed)
+        portfolioSlug: liveKonfolio?.portfolio_slug ?? snapshot?.portfolio_slug ?? null,
+        portfolio_slug: liveKonfolio?.portfolio_slug ?? snapshot?.portfolio_slug ?? null,
+        content: snapshot ? snapshot.content ?? null : liveKonfolio?.content ?? null,
       },
     };
   });
