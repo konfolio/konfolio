@@ -9,6 +9,7 @@ import EditPortraitProfile from "@/components/my-portfolios/portrait/EditPortrai
 import EditPortraitImageGrid from "@/components/my-portfolios/portrait/EditPortraitImageGrid";
 import PublishPopover from "@/components/my-portfolios/editor/PublishPopover";
 import PublishMissingFieldsPopover from "@/components/my-portfolios/editor/PublishMissingFieldsPopover";
+import useUndoRedoHotkeys from "@/components/my-portfolios/editor/useUndoRedoHotkeys";
 
 import { supabase } from "@/lib/supabase/browser";
 import {
@@ -208,8 +209,6 @@ function snapshotForDirtyCheck(draft: any) {
     merchTags: draft?.merchTags ?? [],
     previousVends: draft?.previousVends ?? [],
     images: Array.isArray(draft?.images) ? draft.images : [],
-    explore_enabled: !!draft?.explore_enabled,
-    thumbnail_url: draft?.thumbnail_url ?? null,
   };
 }
 
@@ -347,8 +346,7 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
     return `${window.location.origin}/my-portfolios/${draftId}/preview`;
   }, [publishedUrl, draftId]);
 
-  const exitGuardEnabled =
-    !readOnly && !!draft && (draft.status === "draft" || hasUnsavedChanges);
+  const exitGuardEnabled = !readOnly && hasUnsavedChanges;
 
   async function handleToggleExploreSearch(next: boolean) {
     if (isTogglingExploreSearch || readOnly) return;
@@ -469,8 +467,9 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
       patchDraft(draftId, {
         images,
         profileImageUrl,
-        explore_enabled: allowExploreSearch,
-      });
+      },
+        { history: false },
+      );
 
       const content = {
         bannerColor: draft.bannerColor,
@@ -497,7 +496,6 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
         body: JSON.stringify({
           template: draft.template,
           content,
-          explore_enabled: allowExploreSearch,
         }),
       });
 
@@ -513,9 +511,8 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
           snapshotForDirtyCheck({
             ...draft,
             ...content,
-            images: content.images,
+            images,
             profileImageUrl,
-            explore_enabled: allowExploreSearch,
           }),
         ),
       );
@@ -551,7 +548,7 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
 
       const safeBackendPublicUrl =
         backendPublicUrl.includes(`/explore/${draftId}`) &&
-        !backendPublicUrl.includes("thumbnail=1")
+          !backendPublicUrl.includes("thumbnail=1")
           ? backendPublicUrl
           : "";
 
@@ -564,7 +561,7 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
           ? getJson.exploreEnabled
           : typeof getJson?.explore_enabled === "boolean"
             ? getJson.explore_enabled
-            : true;
+            : allowExploreSearch
 
       const nextThumbnailUrl =
         cleanString(pubJson?.thumbnailUrl) ||
@@ -615,9 +612,11 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
     return () => {
       try {
         delete (window as any).__konfolio_attempt_publish;
-      } catch {}
+      } catch { }
     };
   }, [onPressPublishWithValidation, readOnly]);
+
+  useUndoRedoHotkeys(draftId, !readOnly);
 
   if (!draft || draft.template !== "portrait") return null;
 
@@ -652,7 +651,7 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
       <div className="w-full px-0 py-0">
         <div className="mx-auto w-full max-w-[1512px]">
           {readOnly ? (
-            <div className="flex w-full flex-col items-center justify-center gap-[20px]">
+            <div className="flex w-full flex-col items-center justify-center gap-[3px]">
               <EditPortraitProfile
                 editable={false}
                 mobileCollapsed={isMobile}
@@ -673,7 +672,7 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
               </div>
             </div>
           ) : (
-            <div className="flex w-full flex-col items-center justify-center gap-[20px]">
+            <div className="flex w-full flex-col items-center justify-center gap-[3px]">
               <EditPortraitProfile
                 editable={true}
                 mobileCollapsed={isMobile}
@@ -759,9 +758,9 @@ export default function PortraitEditor({ draftId, readOnly = false }: Props) {
             onPublishAnyway={
               isOptionalOnlyMode
                 ? () => {
-                    setMissingOpen(false);
-                    void handlePublish();
-                  }
+                  setMissingOpen(false);
+                  void handlePublish();
+                }
                 : undefined
             }
           />

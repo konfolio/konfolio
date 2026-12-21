@@ -332,6 +332,10 @@ export default function EditPortraitProfile({
     ? "text-white [&_path]:stroke-white"
     : "text-[#262626] [&_path]:stroke-[#262626]"
 
+  const socialIconClass = bannerIsDark
+    ? "text-white [&_path]:!fill-white [&_path]:!stroke-none [&_circle]:!fill-white"
+    : "text-[#262626] [&_path]:!fill-[#262626] [&_path]:!stroke-none [&_circle]:!fill-[#262626]"
+
   const bannerButtonClass = bannerIsDark
     ? "border-white text-white [&_span]:text-white [&_path]:stroke-white"
     : "border-[#262626] text-[#262626] [&_span]:text-[#262626] [&_path]:stroke-[#262626]"
@@ -658,7 +662,7 @@ export default function EditPortraitProfile({
                         aria-label={iconLabelForKey(l.key)}
                         className={[
                           "flex h-[33px] w-[33px] items-center justify-center cursor-pointer",
-                          bannerPrimaryIconClass,
+                          socialIconClass,
                         ].join(" ")}
                       >
                         <IconForKey k={l.key} />
@@ -985,9 +989,9 @@ export default function EditPortraitProfile({
                           onSocialLinkClick?.({ key: l.key, label: l.key, url: l.url })
                         }
                         aria-label={iconLabelForKey(l.key)}
-                        className={`flex shrink-0 items-center justify-center cursor-pointer ${bannerPrimaryIconClass}`}
+                        className={`flex shrink-0 items-center justify-center cursor-pointer ${socialIconClass}`}
                       >
-                        <IconForKey k={l.key} className="h-[22px] w-[22px]" />
+                        <IconForKey k={l.key} className="h-[18px] w-[18px]" />
                       </a>
                     ))}
                   </div>

@@ -200,7 +200,7 @@ export default function PublishPopover({
             className="absolute right-4 top-4 z-10 flex h-[52px] w-[52px] cursor-pointer items-center justify-center sm:right-5 sm:top-5"
           >
             <span className="scale-200">
-              <DeleteIcon />
+              <DeleteIcon className="text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]" />
             </span>
           </button>
 

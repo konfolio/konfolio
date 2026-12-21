@@ -108,7 +108,11 @@ function draftFromGetResponse(data: any): KonfolioDraft | null {
     status: data?.status === "published" ? "published" : "draft",
     updatedAt: normalizeUpdatedAt(data),
 
-    explore_enabled: !!data?.explore_enabled,
+    // Public vs link-only: accept either spelling from the API
+    explore_enabled:
+      typeof data?.explore_enabled === "boolean"
+        ? data.explore_enabled
+        : !!data?.exploreEnabled,
     thumbnail_url: data?.thumbnail_url ?? null,
 
     bannerColor: String(content.bannerColor ?? "#FFFFFF"),

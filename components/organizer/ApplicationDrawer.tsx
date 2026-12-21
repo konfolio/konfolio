@@ -9,8 +9,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Check, Copy, ExternalLink, MapPin } from "lucide-react";
-import type { AppRow, Field } from "./ApplicationsTable";
+import { Check, Copy, ExternalLink, Lock, LockOpen, MapPin } from "lucide-react";
+import { builtinKeyByField, type AppRow, type Field } from "./ApplicationsTable";
 import { formatTimeSubmitted, linkHref, OpenLinkButton } from "./tableCells";
 import type { PortfolioHeaderControls } from "./OrganizerFormHeader";
 import ApplicantsExpand from "./ApplicantsExpand";
@@ -18,7 +18,13 @@ import { stripHtml } from "@/components/forms/RichText";
 import type { SocialKey } from "@/lib/socialKeys";
 import { parseEventLine } from "@/lib/previousVends";
 import StatusSelect, { useStatusOptions } from "./StatusSelect";
-import { answerText, useAnswerOverrides, useEditableFieldKeys } from "./answerOverrides";
+import {
+  answerText,
+  columnsStorageKeyFor,
+  COLUMNS_SYNC_EVENT,
+  useAnswerOverrides,
+  useEditableFieldKeys,
+} from "./answerOverrides";
 import type { HistoryEntryInput } from "@/hooks/useUndoHistory";
 
 import HomeIcon from "@/components/icons/HomeIcon";
@@ -35,15 +41,15 @@ const SOCIAL_ICONS: {
   key: SocialKey;
   Icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { key: "website", Icon: HomeIcon },
-  { key: "instagram", Icon: InstagramIcon },
-  { key: "x", Icon: XIcon },
-  { key: "bluesky", Icon: BlueskyIcon },
-  { key: "tumblr", Icon: TumblrIcon },
-  { key: "facebook", Icon: FacebookIcon },
-  { key: "pixiv", Icon: PixivIcon },
-  { key: "shop", Icon: ShopIcon },
-];
+    { key: "website", Icon: HomeIcon },
+    { key: "instagram", Icon: InstagramIcon },
+    { key: "x", Icon: XIcon },
+    { key: "bluesky", Icon: BlueskyIcon },
+    { key: "tumblr", Icon: TumblrIcon },
+    { key: "facebook", Icon: FacebookIcon },
+    { key: "pixiv", Icon: PixivIcon },
+    { key: "shop", Icon: ShopIcon },
+  ];
 
 const OTHER_STATUS_LABELS: Record<AppRow["status"], string> = {
   accepted: "Accept",
@@ -321,6 +327,30 @@ export default function ApplicationDrawer({
     return () => window.removeEventListener("keydown", onKey);
   }, [goTo, onClose, feed.length]);
 
+  // Scrolls, keys and swipes inside the portfolio preview arrive as messages (iframe events don't bubble out)
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      // Only the active applicant's preview can page the feed
+      const activeFrame = viewportRef.current?.querySelector<HTMLIFrameElement>("[data-active] iframe");
+      if (!activeFrame || e.source !== activeFrame.contentWindow) return;
+
+      const d = e.data;
+      if (d?.type === "konfolio-preview-wheel") {
+        // Replayed on the feed so it goes through the same one-move-per-flick logic
+        viewportRef.current?.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: d.deltaX, deltaY: d.deltaY, bubbles: true, cancelable: true }),
+        );
+      } else if (d?.type === "konfolio-preview-key") {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: d.key, bubbles: true, cancelable: true }));
+      } else if (d?.type === "konfolio-preview-swipe") {
+        goTo(indexRef.current + (d.dir > 0 ? 1 : -1));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [goTo]);
+
   if (!app || feed.length === 0) return null;
 
   const activeApp = feed[activeIndex] ?? app;
@@ -425,9 +455,8 @@ export default function ApplicationDrawer({
                 aria-hidden={!active}
                 onClick={active ? undefined : () => goTo(i, true)}
                 style={{ height: sectionH }}
-                className={`shrink-0 transition-[filter,opacity] duration-[350ms] ${
-                  active ? "" : "cursor-pointer opacity-60 blur-[3px]"
-                }`}
+                className={`shrink-0 transition-[filter,opacity] duration-[350ms] ${active ? "" : "cursor-pointer opacity-60 blur-[3px]"
+                  }`}
               >
                 <div
                   className={`flex h-full w-full flex-col gap-[10px] md:flex-row md:justify-center ${active ? "" : "pointer-events-none"}`}
@@ -535,11 +564,9 @@ function ApplicationPortfolio({ app }: { app: AppRow }) {
               src="/embed/konfolio"
               title={`${nameLines(app).primaryName} portfolio preview`}
               tabIndex={-1}
-              aria-hidden="true"
               scrolling="no"
-              className={`pointer-events-none block h-full w-full border-0 transition-opacity duration-300 ${
-                rendered ? "opacity-100" : "opacity-0"
-              }`}
+              className={`block h-full w-full border-0 transition-opacity duration-300 ${rendered ? "opacity-100" : "opacity-0"
+                }`}
             />
           ) : (
             <ExternalPortfolioCard app={app} />
@@ -643,11 +670,156 @@ function ExternalPortfolioCard({ app }: { app: AppRow }) {
   );
 }
 
+/* ---------- Question columns locked in the table ---------- */
+type StoredColumn = { id: string; kind: string; fieldKey?: string; locked?: boolean };
+
+function readColumns(formId: string): StoredColumn[] {
+  try {
+    const raw = localStorage.getItem(columnsStorageKeyFor(formId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+type ColumnTarget = { kind: "field" | "builtin"; key: string };
+
+/** Locked question columns and locked built-in columns, kept in sync with the table */
+function useColumnLocks(formId: string) {
+  const [locks, setLocks] = useState(() => ({
+    field: new Set<string>(),
+    builtin: new Set<string>(),
+  }));
+
+  useEffect(() => {
+    const storageKey = columnsStorageKeyFor(formId);
+    const sync = () => {
+      const anyUnlocked = new Map<string, boolean>();
+      const builtin = new Set<string>();
+      for (const c of readColumns(formId)) {
+        if (c.kind === "field" && c.fieldKey) {
+          anyUnlocked.set(c.fieldKey, (anyUnlocked.get(c.fieldKey) ?? false) || !c.locked);
+        }
+        // The original built-in column (copies have their own ids)
+        if (c.kind === "builtin" && c.locked) builtin.add(c.id);
+      }
+      const field = new Set([...anyUnlocked].filter(([, unlocked]) => !unlocked).map(([k]) => k));
+      setLocks({ field, builtin });
+    };
+
+    sync();
+    const onSync = (e: Event) => {
+      if ((e as CustomEvent).detail === storageKey) sync();
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === storageKey) sync();
+    };
+    window.addEventListener(COLUMNS_SYNC_EVENT, onSync);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(COLUMNS_SYNC_EVENT, onSync);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [formId]);
+
+  return locks;
+}
+
+/** Locks/unlocks a column in the saved table layout and tells the table */
+function setColumnLocked(formId: string, target: ColumnTarget, locked: boolean) {
+  const storageKey = columnsStorageKeyFor(formId);
+  const cols = readColumns(formId);
+  const column =
+    target.kind === "builtin"
+      ? cols.find((c) => c.kind === "builtin" && c.id === target.key)
+      : cols.find((c) => c.id === `field-${target.key}`) ??
+      cols.find((c) => c.kind === "field" && c.fieldKey === target.key);
+  if (!column) return;
+
+  const next = cols.map((c) => (c === column ? { ...c, locked } : c));
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(next));
+  } catch {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(COLUMNS_SYNC_EVENT, { detail: storageKey }));
+}
+
+/** Grey lock next to a question; click it for "Unlock Column" */
+function LockedColumnBadge({ onUnlock }: { onUnlock?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    // Capture + stop, so Escape closes this menu instead of the whole drawer
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="relative shrink-0">
+      <button
+        type="button"
+        aria-label="Column locked"
+        aria-expanded={open}
+        title={onUnlock ? "Locked column" : "Locked"}
+        disabled={!onUnlock}
+        onClick={() => setOpen((v) => !v)}
+        className="grid size-[20px] place-items-center rounded-[5px] text-[#A5A5A5] hover:bg-black/5 hover:text-[#262626] disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[#A5A5A5]"
+      >
+        <Lock size={13} strokeWidth={1.5} />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full z-30 mt-[4px] w-[170px] rounded-xl bg-white p-1 shadow-[0_4px_25px_rgba(0,0,0,0.08)]">
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onUnlock?.();
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+          >
+            <LockOpen size={14} className="shrink-0 text-black/40" />
+            Unlock Column
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Label above a block in the details panel */
-function DetailSection({ label, children }: { label: string; children: ReactNode }) {
+function DetailSection({
+  label,
+  accessory,
+  children,
+}: {
+  label: string;
+  /** Shown right after the label (e.g. the lock) */
+  accessory?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-[10px]">
-      <p className="m-0 text-[15px] leading-[1.4] text-[#262626]">{label}</p>
+      <div className="flex min-w-0 items-center gap-[6px]">
+        <p className="m-0 min-w-0 flex-1 text-[15px] leading-[1.4] text-[#262626]">{label}</p>
+        {accessory}
+      </div>
       {children}
     </div>
   );
@@ -679,6 +851,17 @@ function ApplicationFeedItem({
   const [statusOptions, saveStatusOptions] = useStatusOptions(formId);
   const { overrides: answerOverrides, editAnswer } = useAnswerOverrides(formId, onHistory);
   const editableKeys = useEditableFieldKeys(formId);
+  const columnLocks = useColumnLocks(formId);
+  const builtinByField = useMemo(() => builtinKeyByField(fields ?? []), [fields]);
+
+  const unlockColumn = (target: ColumnTarget) => {
+    setColumnLocked(formId, target, false);
+    // ⌘Z puts the lock back
+    onHistory?.({
+      undo: () => setColumnLocked(formId, target, true),
+      redo: () => setColumnLocked(formId, target, false),
+    });
+  };
 
   useEffect(() => {
     if (!app.applicant?.id) return;
@@ -887,9 +1070,8 @@ function ApplicationFeedItem({
                       {a.formTitle ?? "Untitled Form"}
                     </span>
                     <span
-                      className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${
-                        OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending
-                      }`}
+                      className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending
+                        }`}
                     >
                       {OTHER_STATUS_LABELS[a.status] ?? a.status}
                     </span>
@@ -901,30 +1083,47 @@ function ApplicationFeedItem({
 
           {questionFields.map((f) => {
             const label = stripHtml(f.label) || "Question";
-            const text = answerText(answerOverrides, app.id, f.field_key, answers[f.field_key]);
+            // First/Last/Email/etc. live in built-in table columns
+            const builtinKey = builtinByField.get(f.field_key);
+            const target: ColumnTarget = builtinKey
+              ? { kind: "builtin", key: builtinKey }
+              : { kind: "field", key: f.field_key };
+            const locked = builtinKey
+              ? columnLocks.builtin.has(builtinKey)
+              : columnLocks.field.has(f.field_key);
+            // Same storage key as the table, so edits show in both places
+            const overrideKey = builtinKey ? `@${builtinKey}` : f.field_key;
+
+            const text = answerText(answerOverrides, app.id, overrideKey, answers[f.field_key]);
             const href = text ? linkHref(text) : null;
-            const editable = editableKeys.has(f.field_key) && !viewOnly;
+            const editable = !viewOnly && (builtinKey ? !locked : editableKeys.has(f.field_key));
 
             return (
-              <DetailSection key={f.id} label={label}>
+              <DetailSection
+                key={f.id}
+                label={label}
+                accessory={
+                  locked ? (
+                    <LockedColumnBadge onUnlock={viewOnly ? undefined : () => unlockColumn(target)} />
+                  ) : null
+                }
+              >
                 {/* group/link: hovering the answer shows the open-in-new-tab button */}
                 <div className="group/link relative">
                   {editable ? (
                     <textarea
                       value={text}
-                      onChange={(e) => editAnswer(app.id, f.field_key, e.target.value)}
+                      onChange={(e) => editAnswer(app.id, overrideKey, e.target.value)}
                       placeholder="—"
                       aria-label={label}
                       rows={1}
-                      className={`min-h-[42px] w-full resize-none [overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] text-[#262626] outline-none [field-sizing:content] placeholder:text-[#A5A5A5] focus:bg-[#F2F2F2] ${
-                        href ? "pr-[44px]" : "pr-[15px]"
-                      }`}
+                      className={`block min-h-[41px] w-full resize-none [overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] text-[#262626] outline-none [field-sizing:content] placeholder:text-[#A5A5A5] focus:bg-[#F2F2F2] ${href ? "pr-[44px]" : "pr-[15px]"
+                        }`}
                     />
                   ) : (
                     <div
-                      className={`[overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] ${
-                        href ? "pr-[44px]" : "pr-[15px]"
-                      }`}
+                      className={`[overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] ${href ? "pr-[44px]" : "pr-[15px]"
+                        }`}
                     >
                       {href ? (
                         <a
