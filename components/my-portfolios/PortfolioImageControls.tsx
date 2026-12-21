@@ -54,40 +54,115 @@ export function PortfolioImageLinkEditor({ href, label, onChange }: {
     )
 }
 
-export function PortfolioImageText({ value, placeholder, label, editable, className, onChange }: {
+/** Wraps text, but blocks any change that would push it past `maxLines` */
+export function LineLimitedTextarea({
+    value,
+    onChange,
+    maxLines = 2,
+    className = "",
+    onKeyDown,
+    ...rest
+}: Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> & {
+    value: string
+    onChange: (value: string) => void
+    maxLines?: number
+}) {
+    return (
+        <textarea
+            {...rest}
+            rows={maxLines}
+            value={value}
+            onKeyDown={(e) => {
+                onKeyDown?.(e)
+                if (e.key === "Enter") e.preventDefault() // lines come from wrapping only
+            }}
+            onChange={(e) => {
+                const el = e.currentTarget
+                const next = el.value.replace(/\n/g, " ")
+                // The DOM already holds the new text. If it overflows, skip the update and React restores the old value.
+                // Shorter text is always allowed, so older over-long descriptions can still be trimmed.
+                const overflows = el.scrollHeight > el.clientHeight + 1
+                if (overflows && next.length > value.length) return
+                onChange(next)
+            }}
+            className={`${className} resize-none overflow-hidden`}
+        />
+    )
+}
+
+export function PortfolioImageText({ value, placeholder, label, editable, className, onChange, maxLines }: {
     value: string
     placeholder: string
     label: string
     editable: boolean
     className: string
     onChange: (value: string) => void
+    /** Wrap up to this many lines (with "…" when displayed). Omit for a single truncated line. */
+    maxLines?: number
 }) {
     const [editing, setEditing] = useState(false)
     const [draft, setDraft] = useState(value)
     const cancelRef = useRef(false)
+
+    // Multi-line clamp with "…" on the last line; single-line keeps truncate
+    const clampStyle: React.CSSProperties | undefined = maxLines
+        ? { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: maxLines, overflow: "hidden" }
+        : undefined
+    const wrapClass = maxLines ? "whitespace-normal break-words" : "truncate"
+    const isPlaceholder = !value.trim() || value.trim() === placeholder
+    const placeholderClass = isPlaceholder ? "opacity-40" : ""
 
     function save() {
         if (!cancelRef.current) onChange(draft.trim())
         setEditing(false)
     }
 
-    if (!editable) return <p className={className}>{value || placeholder}</p>
-    if (editing) return (
-        <input autoFocus aria-label={label} value={draft}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={save}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-                if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur() }
-                if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelRef.current = true; setEditing(false) }
-            }}
-            placeholder={placeholder} className={`${className} pointer-events-auto min-w-0 border-0 border-b border-current bg-transparent outline-none`} />
-    )
+    const editKeys = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur() }
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelRef.current = true; setEditing(false) }
+    }
+
+    if (!editable) {
+        return (
+            <p className={`${className} ${maxLines ? wrapClass : ""} ${placeholderClass}`} style={clampStyle}>
+                {value || placeholder}
+            </p>
+        )
+    }
+
+    if (editing) {
+        const editClass = `${className} pointer-events-auto min-w-0 border-0 border-b border-current bg-transparent outline-none placeholder:text-current placeholder:opacity-40`
+
+        return maxLines ? (
+            <LineLimitedTextarea autoFocus aria-label={label} value={draft} maxLines={maxLines}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={setDraft}
+                onBlur={save}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={editKeys}
+                placeholder={placeholder} className={editClass} />
+        ) : (
+            <input autoFocus aria-label={label} value={draft}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={save}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={editKeys}
+                placeholder={placeholder} className={editClass} />
+        )
+    }
+
     return (
         <button type="button" aria-label={`Edit ${label}`} onClick={(e) => { e.stopPropagation(); cancelRef.current = false; setDraft(value === placeholder ? "" : value); setEditing(true) }}
-            className={`${className} pointer-events-auto block truncate bg-transparent text-left outline-none focus-visible:underline`}>
+            className={`${className} pointer-events-auto block ${wrapClass} bg-transparent text-left outline-none focus-visible:underline ${placeholderClass}`}
+            style={clampStyle}>
             {value || placeholder}
         </button>
     )
+}
+
+/** Text to show for an image title/description: "" when empty or still the placeholder */
+export function cleanImageText(value: string | undefined, placeholder: string) {
+    const v = (value ?? "").trim();
+    return v === placeholder ? "" : v;
 }

@@ -120,13 +120,47 @@ type ColumnConfig = {
   options?: string[];
 };
 
-/** Questions and dropdowns start locked; Notes and dividers stay editable (built-ins: see LOCKED_BY_DEFAULT_BUILTINS) */
-const defaultLocked = (kind: ColumnKind) => kind === "field" || kind === "dropdown";
+/** New columns start unlocked */
+const defaultLocked = (_kind: ColumnKind) => false;
 
-/** Questions that start unlocked (organizers commonly edit these answers) */
-const UNLOCKED_QUESTIONS = [/partner/i];
-const startsUnlocked = (f: Field) =>
-  UNLOCKED_QUESTIONS.some((re) => re.test(f.label) || re.test(f.field_key));
+/**
+ * Keeps question columns in the form's order. Adds columns for new questions;
+ * when `reorder` is set, question columns are re-sorted into the slots they
+ * already occupy, so built-in, notes and divider columns stay where they are.
+ */
+function syncFieldColumns(cols: ColumnConfig[], fields: Field[], reorder: boolean): ColumnConfig[] {
+  const known = new Set(cols.filter((c) => c.kind === "field").map((c) => c.fieldKey));
+  const missing: ColumnConfig[] = fields
+    .filter((f) => !known.has(f.field_key))
+    .map((f) => ({
+      id: `field-${f.field_key}`,
+      kind: "field",
+      fieldKey: f.field_key,
+      label: f.label,
+      hidden: false,
+      locked: false,
+    }));
+  const next = missing.length > 0 ? [...cols, ...missing] : cols;
+  if (!reorder) return next;
+
+  const rank = new Map(fields.map((f, i) => [f.field_key, i]));
+  const slots = next.flatMap((c, i) => (c.kind === "field" ? [i] : []));
+  const sorted = slots
+    .map((i, pos) => ({ c: next[i], pos }))
+    .sort(
+      (a, b) =>
+        (rank.get(a.c.fieldKey ?? "") ?? Infinity) - (rank.get(b.c.fieldKey ?? "") ?? Infinity) ||
+        a.pos - b.pos, // copies stay after their original; removed questions keep their place at the end
+    )
+    .map(({ c }) => c);
+
+  if (sorted.every((c, k) => c === next[slots[k]])) return next;
+  const out = [...next];
+  slots.forEach((slot, k) => {
+    out[slot] = sorted[k];
+  });
+  return out;
+}
 
 /** Built-in columns, in their default order */
 const BUILTIN_COLUMNS: { key: BuiltinKey; label: string; width: number }[] = [
@@ -144,8 +178,8 @@ const BUILTIN_COLUMNS: { key: BuiltinKey; label: string; width: number }[] = [
 /** Built-ins the organizer edits directly (and can delete) */
 const EDITABLE_BUILTINS = new Set<BuiltinKey>(["notes", "status"]);
 
-/** Built-ins that start locked (everything else starts unlocked) */
-const LOCKED_BY_DEFAULT_BUILTINS = new Set<BuiltinKey>(["konfolio"]);
+/** Built-ins that start locked (none: every column starts unlocked) */
+const LOCKED_BY_DEFAULT_BUILTINS = new Set<BuiltinKey>();
 
 /** Original profile built-ins can only be hidden; Notes/Status and any copies can be deleted */
 const isUndeletable = (c: ColumnConfig) =>
@@ -216,6 +250,27 @@ function pickFieldKey(
   return null;
 }
 
+/** Form questions shown by a built-in column instead of their own column (field_key → built-in key) */
+export function builtinKeyByField(fields: Field[]): Map<string, string> {
+  const map = new Map<string, string>([
+    ["first_name", "first"],
+    ["last_name", "last"],
+    ["preferred_name", "preferred"],
+    ["business_name", "business"],
+  ]);
+  const preferred = fields.find((f) => f.label.trim().toLowerCase() === "preferred name");
+  if (preferred) map.set(preferred.field_key, "preferred");
+  const emailKey = pickFieldKey(fields, [/email/i], ["email", "Email"]);
+  if (emailKey) map.set(emailKey, "email");
+  const locationKey = pickFieldKey(
+    fields,
+    [/location/i, /city/i, /state/i, /where.*based/i],
+    ["location", "Location"],
+  );
+  if (locationKey) map.set(locationKey, "location");
+  return map;
+}
+
 export default function ApplicationsTable({
   formId,
   apps,
@@ -249,6 +304,8 @@ export default function ApplicationsTable({
     Record<string, Record<string, string>>
   >({});
   const columnsHydrated = useRef(false);
+  const [columnsReady, setColumnsReady] = useState(false);
+  const fieldOrderStorageKey = `konfolio_app_field_order_${formId}`;
   const columnsStorageKey = columnsStorageKeyFor(formId);
   const valuesStorageKey = `konfolio_app_column_values_${formId}`;
   /** Names given to the old fixed Notes/Status headers (read once, to carry them over) */
@@ -276,6 +333,7 @@ export default function ApplicationsTable({
     }
     // Built-ins are always present (older saved layouts get them added)
     setColumns(withBuiltins(saved, legacyLabels));
+    setColumnsReady(true);
   }, [formId, columnsStorageKey, valuesStorageKey, legacyLabelsStorageKey]);
 
   useEffect(() => {
@@ -496,6 +554,28 @@ export default function ApplicationsTable({
     });
   }
 
+  // Columns changed elsewhere (e.g. unlocked from the applicant drawer): reload them
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      if ((e as CustomEvent).detail !== columnsStorageKey) return;
+      let raw: string | null = null;
+      try {
+        raw = localStorage.getItem(columnsStorageKey);
+      } catch {
+        return;
+      }
+      // The table's own saves match its current columns, so they're skipped
+      if (!raw || raw === JSON.stringify(snapshotRef.current?.columns ?? [])) return;
+      try {
+        setColumns(withBuiltins(JSON.parse(raw)));
+      } catch {
+        // ignore malformed storage
+      }
+    };
+    window.addEventListener(COLUMNS_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(COLUMNS_SYNC_EVENT, onSync);
+  }, [columnsStorageKey]);
+
   function handleDelete(id: string) {
     setRowMenuOpenId(null);
     if (!window.confirm("Delete this application? This can't be undone.")) {
@@ -645,7 +725,7 @@ export default function ApplicationsTable({
         const answers = a.answers ?? {};
         const v =
           preferredField &&
-          Object.prototype.hasOwnProperty.call(answers, preferredField.id)
+            Object.prototype.hasOwnProperty.call(answers, preferredField.id)
             ? answers[preferredField.id]
             : answers[preferredField?.field_key ?? "preferred_name"];
         if (Array.isArray(v)) return v.join(", ");
@@ -718,40 +798,32 @@ export default function ApplicationsTable({
     [fields, fixedFieldKeys],
   );
 
-  // All questions are shown by default. Once fields load, seed a column for
-  // any pickable field that doesn't have a column yet (new form questions
-  // added later also get appended automatically), without touching columns
-  // the organizer has already customized (renamed/hidden/reordered/etc).
-  // Done during render (React's "adjust state from props" pattern) rather
-  // than in an effect, guarded by state (not a ref, which can't be written
-  // during render) so it only runs when the set of pickable fields changes.
-  const [mergedFieldKeysSignature, setMergedFieldKeysSignature] =
-    useState("");
-  const pickableFieldKeysSignature = pickableFields
-    .map((f) => f.field_key)
-    .join("|");
+  // Question columns follow the form: new questions get a column, and when the
+  // form's question order changes, question columns are re-sorted to match.
+  // Waits for the saved layout to load, so the result isn't overwritten by it.
+  // Done during render (React's "adjust state from props" pattern), guarded by
+  // state so it only runs when the form's questions or their order change.
+  const [mergedFieldKeysSignature, setMergedFieldKeysSignature] = useState("");
+  const pickableFieldKeysSignature = pickableFields.map((f) => f.field_key).join("|");
   if (
+    columnsReady &&
     pickableFields.length > 0 &&
     mergedFieldKeysSignature !== pickableFieldKeysSignature
   ) {
     setMergedFieldKeysSignature(pickableFieldKeysSignature);
-    const known = new Set(
-      columns.filter((c) => c.kind === "field").map((c) => c.fieldKey),
-    );
-    const missing = pickableFields.filter((f) => !known.has(f.field_key));
-    if (missing.length > 0) {
-      setColumns((prev) => [
-        ...prev,
-        ...missing.map((f) => ({
-          id: `field-${f.field_key}`,
-          kind: "field" as const,
-          fieldKey: f.field_key,
-          label: f.label,
-          hidden: false,
-          locked: !startsUnlocked(f),
-        })),
-      ]);
+
+    // Only re-sort when the form's order differs from the last one applied, so
+    // question columns moved by hand stay put until the form itself is reordered
+    let lastAppliedOrder: string | null = null;
+    try {
+      lastAppliedOrder = localStorage.getItem(fieldOrderStorageKey);
+      localStorage.setItem(fieldOrderStorageKey, pickableFieldKeysSignature);
+    } catch {
+      // ignore storage errors
     }
+    const formOrderChanged = lastAppliedOrder !== pickableFieldKeysSignature;
+
+    setColumns((prev) => syncFieldColumns(prev, pickableFields, formOrderChanged));
   }
 
   const hiddenColumns = useMemo(
@@ -775,7 +847,7 @@ export default function ApplicationsTable({
         fieldKey: field.field_key,
         label: field.label,
         hidden: false,
-        locked: !startsUnlocked(field),
+        locked: false,
       },
     ]);
     setColumnPickerOpen(false);
@@ -1038,9 +1110,8 @@ export default function ApplicationsTable({
       aria-label={`${label} column options`}
       aria-expanded={columnMenuOpenId === id}
       onClick={() => setColumnMenuOpenId((prev) => (prev === id ? null : id))}
-      className={`absolute right-[12px] top-1/2 flex -translate-y-1/2 items-center rounded-full p-[2px] transition-opacity hover:bg-black/5 focus-visible:opacity-100 ${
-        columnMenuOpenId === id ? "opacity-100" : "opacity-0 group-hover/th:opacity-100"
-      }`}
+      className={`absolute right-[12px] top-1/2 flex -translate-y-1/2 items-center rounded-full p-[2px] transition-opacity hover:bg-black/5 focus-visible:opacity-100 ${columnMenuOpenId === id ? "opacity-100" : "opacity-0 group-hover/th:opacity-100"
+        }`}
     >
       <ThreeDotsIcon className="h-[18px] w-[18px]" />
     </button>
@@ -1059,9 +1130,8 @@ export default function ApplicationsTable({
           <div className="min-h-0 flex-1 overflow-auto">
             <table
               ref={tableRef}
-              className={`table-fixed border-separate border-spacing-0 text-[14px] ${
-                resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
-              }`}
+              className={`table-fixed border-separate border-spacing-0 text-[14px] ${resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
+                }`}
               style={{ width: tableWidth }}
             >
               <colgroup>
@@ -1111,9 +1181,8 @@ export default function ApplicationsTable({
                   ) : (
                     <th className={`group/th relative h-[45px] px-2 text-left font-normal ${thHover}`}>
                       <div
-                        className={`flex min-w-0 items-center ${
-                          columnMenuOpenId === "time" ? "pr-[26px]" : "group-hover/th:pr-[26px]"
-                        }`}
+                        className={`flex min-w-0 items-center ${columnMenuOpenId === "time" ? "pr-[26px]" : "group-hover/th:pr-[26px]"
+                          }`}
                       >
                         <span className="truncate">Time Submitted</span>
                       </div>
@@ -1154,17 +1223,15 @@ export default function ApplicationsTable({
                     return (
                       <th
                         key={c.id}
-                        className={`group/th relative h-[45px] text-left font-normal ${thHover} ${
-                          c.kind === "divider" ? "group px-[10px]" : "px-2"
-                        }`}
+                        className={`group/th relative h-[45px] text-left font-normal ${thHover} ${c.kind === "divider" ? "group px-[10px]" : "px-2"
+                          }`}
                       >
                         {c.kind === "divider" ? (
                           <>
                             <span
                               aria-hidden
-                              className={`absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10 ${
-                                c.locked || viewOnly ? "" : "group-hover:invisible"
-                              }`}
+                              className={`absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10 ${c.locked || viewOnly ? "" : "group-hover:invisible"
+                                }`}
                             />
                             {!c.locked && !viewOnly && (
                               <button
@@ -1183,9 +1250,8 @@ export default function ApplicationsTable({
                         ) : (
                           <>
                             <div
-                              className={`flex min-w-0 items-center gap-[6px] ${
-                                columnMenuOpenId === c.id ? "pr-[26px]" : "group-hover/th:pr-[26px]"
-                              }`}
+                              className={`flex min-w-0 items-center gap-[6px] ${columnMenuOpenId === c.id ? "pr-[26px]" : "group-hover/th:pr-[26px]"
+                                }`}
                             >
                               <span className="truncate" title={c.label}>{c.label}</span>
                             </div>
@@ -1468,9 +1534,8 @@ export default function ApplicationsTable({
                       }}
                       onClick={(e) => handleRowClick(e, a)}
                       style={highlight ? { backgroundColor: highlight.tint } : undefined}
-                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${
-                        isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
-                      }`}
+                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
+                        }`}
                     >
                       <td className="sticky left-0 z-10 bg-inherit px-2 py-2 text-center text-black/40 group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))]">
                         <span
@@ -1513,9 +1578,9 @@ export default function ApplicationsTable({
                             className={c.kind === "divider" ? "relative px-[10px] py-2" : "px-2 py-2"}
                             onClick={
                               c.kind === "notes" ||
-                              c.kind === "dropdown" ||
-                              (c.kind === "builtin" &&
-                                (c.builtinKey === "konfolio" || c.builtinKey === "status"))
+                                c.kind === "dropdown" ||
+                                (c.kind === "builtin" &&
+                                  (c.builtinKey === "konfolio" || c.builtinKey === "status"))
                                 ? (e) => e.stopPropagation()
                                 : undefined
                             }
@@ -1660,9 +1725,8 @@ export default function ApplicationsTable({
                       )}
 
                       <td
-                        className={`sticky right-0 bg-inherit px-2 py-2 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${
-                          rowMenuOpenId === a.id ? "z-30" : "z-10"
-                        }`}
+                        className={`sticky right-0 bg-inherit px-2 py-2 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${rowMenuOpenId === a.id ? "z-30" : "z-10"
+                          }`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
@@ -1709,9 +1773,8 @@ export default function ApplicationsTable({
                                 Highlight
                               </span>
                               <ArrowDown
-                                className={`shrink-0 text-black/40 transition-transform ${
-                                  highlightSubmenuOpen ? "rotate-180" : ""
-                                }`}
+                                className={`shrink-0 text-black/40 transition-transform ${highlightSubmenuOpen ? "rotate-180" : ""
+                                  }`}
                               />
                             </button>
                             {highlightSubmenuOpen && (

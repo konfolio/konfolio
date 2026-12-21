@@ -1,12 +1,13 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import RecommendedIcon from "@/components/my-portfolios/RecommendedIcon"
 import SlidersIcon from "@/components/icons/SlidersIcon"
 import EditImagePopover, { type ImageEdits } from "@/components/my-portfolios/EditImagePopover"
-import { PortfolioImageLinkEditor, PortfolioImageText } from "@/components/my-portfolios/PortfolioImageControls"
+import { cleanImageText, PortfolioImageLinkEditor, PortfolioImageText } from "@/components/my-portfolios/PortfolioImageControls"
 import { normalizePortfolioImageUrl } from "@/lib/portfolioImageLinks"
 import ReframedImage from "@/components/my-portfolios/ReframedImage"
+import { WhiteBalanceFilter } from "@/lib/whiteBalance"
 
 type Cell = {
   id: string
@@ -71,7 +72,7 @@ function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n))
 }
 
-function editsToImgStyle(edits?: ImageEdits): React.CSSProperties {
+function editsToImgStyle(edits: ImageEdits | undefined, wbId: string): React.CSSProperties {
   const e = edits ?? DEFAULT_EDITS
 
   const rotateDeg = ((clamp(e.rotate, 0, 100) - 50) / 50) * 180
@@ -79,14 +80,12 @@ function editsToImgStyle(edits?: ImageEdits): React.CSSProperties {
   const brightnessVal = 0.5 + (clamp(e.brightness, 0, 100) / 100) * 1.0
   const contrastVal = 0.5 + (clamp(e.contrast, 0, 100) / 100) * 1.0
   const saturateVal = clamp(e.saturation, 0, 100) / 50
-  const hueRotateDeg = ((clamp(e.temperature, 0, 100) - 50) / 50) * 30
-  const warm = Math.max(0, clamp(e.temperature, 0, 100) - 50) / 50
-  const sepiaVal = warm * 0.25
 
   return {
     transformOrigin: "center",
     transform: `scale(${zoomScale}) rotate(${rotateDeg}deg)`,
-    filter: `brightness(${brightnessVal}) contrast(${contrastVal}) saturate(${saturateVal}) sepia(${sepiaVal}) hue-rotate(${hueRotateDeg}deg)`,
+    // White balance first, then tone (same order as EditImagePopover)
+    filter: `url(#${wbId}) brightness(${brightnessVal}) contrast(${contrastVal}) saturate(${saturateVal})`,
     willChange: "transform, filter",
   }
 }
@@ -104,6 +103,7 @@ export default function EditSquareImageGrid({
       : makeDefaultCells()
   })
 
+  const gridId = useId().replace(/[^a-zA-Z0-9_-]/g, "")
   const syncingFromPropsRef = useRef(false)
 
   useEffect(() => {
@@ -244,8 +244,12 @@ export default function EditSquareImageGrid({
             const isEditorOpen = openEditorIdx === idx
             const col = idx % 3
             const placement: "right" | "left" = col === 2 ? "left" : "right"
-            const imgStyle = editsToImgStyle(cell.edits)
+            const wbId = `wb-${gridId}-${idx}`
+            const imgStyle = editsToImgStyle(cell.edits, wbId)
             const imageHref = normalizePortfolioImageUrl(cell.href ?? "")
+            const titleText = cleanImageText(cell.title, "Title")
+            const descriptionText = cleanImageText(cell.description, "Short description")
+            const showText = editable || Boolean(titleText || descriptionText)
             const patchCell = (patch: Partial<Cell>) => updateCells((prev) => prev.map((item, index) => index === idx ? { ...item, ...patch } : item))
 
             return (
@@ -295,12 +299,15 @@ export default function EditSquareImageGrid({
                     </button>
                   ) : (
                     hasImage && imageHref ? (
-                      <a href={imageHref} target="_blank" rel="noopener noreferrer" aria-label={`Open ${cell.title || `image ${idx + 1}`} (opens in new tab)`} className="absolute inset-0 z-[2] focus-visible:outline-2 focus-visible:outline-offset-[-4px]" />
+                      <a href={imageHref} target="_blank" rel="noopener noreferrer" aria-label={`Open ${titleText || `image ${idx + 1}`} (opens in new tab)`} className="absolute inset-0 z-[2] focus-visible:outline-2 focus-visible:outline-offset-[-4px]" />
                     ) : <div className="absolute inset-0 z-[0]" />
                   )}
 
                   {hasImage ? (
-                    <ReframedImage src={cell.src!} alt={cell.title || ""} edits={cell.edits ?? DEFAULT_EDITS} filter={imgStyle.filter} />
+                    <>
+                      <WhiteBalanceFilter id={wbId} temperature={cell.edits?.temperature ?? 50} />
+                      <ReframedImage src={cell.src!} alt={titleText} edits={cell.edits ?? DEFAULT_EDITS} filter={imgStyle.filter} />
+                    </>
                   ) : null}
 
                   {!hasImage && (
@@ -321,46 +328,52 @@ export default function EditSquareImageGrid({
                     </div>
                   )}
 
-                  <div className="pointer-events-none absolute left-0 right-0 bottom-0 opacity-100 min-[701px]:opacity-0 min-[701px]:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity z-[3]">
-                    <div
-                      className="absolute left-[-2px] right-[-2px] bottom-[-2px]"
-                      style={{
-                        height: 76,
-                        borderBottomLeftRadius: 0,
-                        borderBottomRightRadius: 0,
-                        background: backgroundIsDark
-                          ? "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.72) 70%, rgba(0,0,0,0.88) 100%)"
-                          : "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.92) 70%, rgba(255,255,255,1) 100%)",
-                      }}
-                    />
-
-                    <div
-                      className="absolute left-0 right-0 bottom-0"
-                      style={{
-                        height: 72,
-                        borderBottomLeftRadius: 0,
-                        borderBottomRightRadius: 0,
-                        boxShadow: "none",
-                      }}
-                    />
-
-                    <div className="absolute left-0 right-0 bottom-0 h-[70px] px-[15px] py-[15px] flex flex-col justify-end items-start">
-                      <PortfolioImageText
-                        value={cell.title ?? "Title"} placeholder="Title" label={`image ${idx + 1} title`} editable={editable} onChange={(title) => patchCell({ title })}
-                        className={[
-                          "m-0 w-full font-inter font-normal text-[17px] leading-[140%]",
-                          backgroundIsDark ? "text-white" : "text-[#262626]",
-                        ].join(" ")}
+                  {showText && (
+                    <div className="pointer-events-none absolute left-0 right-0 bottom-0 opacity-100 min-[701px]:opacity-0 min-[701px]:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity z-[3]">
+                      <div
+                        className="absolute left-[-2px] right-[-2px] bottom-[-2px]"
+                        style={{
+                          height: 112,
+                          background: backgroundIsDark
+                            ? "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 45%, rgba(0,0,0,0.88) 75%, #000000 100%)"
+                            : "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.7) 45%, rgba(255,255,255,0.94) 75%, #FFFFFF 100%)",
+                        }}
                       />
-                      <PortfolioImageText
-                        value={cell.description ?? "Short description"} placeholder="Short description" label={`image ${idx + 1} description`} editable={editable} onChange={(description) => patchCell({ description })}
-                        className={[
-                          "m-0 w-full font-inter font-normal text-[15px] leading-[150%]",
-                          backgroundIsDark ? "text-white" : "text-[#262626]",
-                        ].join(" ")}
-                      />
+
+                      <div
+                        className={`absolute left-0 right-0 bottom-0 px-[15px] pt-[15px] pb-[8px] flex flex-col justify-end items-start ${editable ? "min-h-[70px]" : ""
+                          }`}
+                      >
+                        {(editable || titleText) && (
+                          <PortfolioImageText
+                            value={editable ? cell.title ?? "Title" : titleText}
+                            placeholder="Title"
+                            label={`image ${idx + 1} title`}
+                            editable={editable}
+                            onChange={(title) => patchCell({ title })}
+                            className={[
+                              "m-0 w-full font-inter font-normal text-[17px] leading-[140%]",
+                              backgroundIsDark ? "text-white" : "text-[#262626]",
+                            ].join(" ")}
+                          />
+                        )}
+                        {(editable || descriptionText) && (
+                          <PortfolioImageText
+                            value={editable ? cell.description ?? "Short description" : descriptionText}
+                            placeholder="Short description"
+                            label={`image ${idx + 1} description`}
+                            editable={editable}
+                            onChange={(description) => patchCell({ description })}
+                            maxLines={2}
+                            className={[
+                              "m-0 w-full font-inter font-normal text-[15px] leading-[150%]",
+                              backgroundIsDark ? "text-white" : "text-[#262626]",
+                            ].join(" ")}
+                          />
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {editable && isDragOver ? (
                     <div className="pointer-events-none absolute inset-0 z-[4] bg-white/20" />
@@ -374,13 +387,11 @@ export default function EditSquareImageGrid({
                       type="button"
                       aria-label="Image settings"
                       className="
-                        absolute
-                        right-[10px] top-[10px]
-                        hidden
-                        w-[24px] h-[24px]
-                        min-[701px]:group-hover:flex
+                        absolute right-[10px] top-[10px] z-[10]
+                        hidden min-[701px]:group-hover:flex
+                        h-[28px] w-[28px]
                         items-center justify-center
-                        z-[10]
+                        rounded-full bg-white/90 text-black/60 shadow-sm
                         cursor-pointer
                       "
                       onClick={(e) => {
@@ -388,7 +399,7 @@ export default function EditSquareImageGrid({
                         setOpenEditorIdx((cur) => (cur === idx ? null : idx))
                       }}
                     >
-                      <SlidersIcon className={`${backgroundIsDark ? "text-white" : "text-black"} [&_path]:stroke-current`} />
+                      <SlidersIcon className="size-[18px] [&_path]:stroke-current [&_path]:stroke-[1.5]" />
                     </button>
 
                     {isEditorOpen && (

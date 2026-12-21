@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { supabase } from "@/lib/supabase/browser"
@@ -105,7 +105,7 @@ function slugify(input: string) {
 
 export default function CreateKonfolioCard({
   title = "Create your first Konfolio",
-  infoText = "We work with templates to reduce variety and support our auto-fill system.",
+  infoText = "We work with templates to reduce variety and support our autofill system.",
   templates = DEFAULT_TEMPLATES,
   onPickTemplate,
   disabled = false,
@@ -118,9 +118,7 @@ export default function CreateKonfolioCard({
   const router = useRouter()
 
   const [infoOpen, setInfoOpen] = useState(false)
-  const sectionRef = useRef<HTMLElement | null>(null)
-  const infoBtnRef = useRef<HTMLButtonElement | null>(null)
-  const [popoverStyle, setPopoverStyle] = useState<CSSProperties>({ display: "none" })
+  const infoWrapRef = useRef<HTMLDivElement | null>(null)
 
   const [isCreating, setIsCreating] = useState(false)
   const [createError, setCreateError] = useState("")
@@ -235,75 +233,36 @@ export default function CreateKonfolioCard({
     router.push(t.secondaryHref)
   }
 
-  useLayoutEffect(() => {
-    const compute = () => {
-      const section = sectionRef.current
-      const btn = infoBtnRef.current
-      if (!section || !btn) return
-
-      const sectionRect = section.getBoundingClientRect()
-      const btnRect = btn.getBoundingClientRect()
-
-      const POPOVER_W = 166
-      const ARROW_H = 8
-      const GAP = 6
-      const BTN_W = 36
-      const padding = 8
-
-      const baseIconCenterX = sectionRect.width - BTN_W / 2
-      const minCenterX = padding + POPOVER_W / 2
-      const maxCenterX = sectionRect.width - padding - POPOVER_W / 2
-      const centerX = Math.max(minCenterX, Math.min(baseIconCenterX, maxCenterX))
-
-      setPopoverStyle({
-        position: "absolute",
-        top: btnRect.bottom - sectionRect.top + GAP + ARROW_H,
-        left: centerX - POPOVER_W / 2,
-        width: POPOVER_W,
-        zIndex: 50,
-        display: infoOpen ? "block" : "none",
-      })
-    }
-
-    compute()
-    window.addEventListener("resize", compute)
-    return () => window.removeEventListener("resize", compute)
-  }, [infoOpen])
-
   useEffect(() => {
+    if (!infoOpen) return
     const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node
-      if (infoBtnRef.current?.contains(target)) return
-      if (document.getElementById("create-konfolio-info-popover")?.contains(target)) return
+      if (infoWrapRef.current?.contains(e.target as Node)) return
       setInfoOpen(false)
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setInfoOpen(false)
     }
-
     window.addEventListener("pointerdown", onPointerDown)
     window.addEventListener("keydown", onKeyDown)
     return () => {
       window.removeEventListener("pointerdown", onPointerDown)
       window.removeEventListener("keydown", onKeyDown)
     }
-  }, [])
+  }, [infoOpen])
 
   return (
     <>
       <section
-        ref={sectionRef}
         className="relative flex h-[707px] max-h-[calc(100vh-40px)] w-[1102px] max-w-[calc(100vw-40px)] flex-col items-center gap-[30px] overflow-hidden rounded-[15px] bg-white px-[70px] pt-[50px] pb-[20px] shadow-[4px_4px_15px_rgba(0,0,0,0.1)]"
       >
-        {/* Close (position needs fixing) */}
         {onClose ? (
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="absolute left-[20px] top-[20px] z-20 size-[26px] cursor-pointer focus:outline-none"
+            className="absolute right-[20px] top-[20px] z-20 flex size-[26px] cursor-pointer items-center justify-center transition-opacity hover:opacity-70 active:opacity-50 focus:outline-none"
           >
-            <DeleteIcon />
+            <DeleteIcon className="size-5 text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]" />
           </button>
         ) : null}
 
@@ -312,21 +271,36 @@ export default function CreateKonfolioCard({
             {title || "Select A Template"}
           </p>
 
-          <button
-            ref={infoBtnRef}
-            type="button"
-            onClick={() => setInfoOpen((v) => !v)}
-            className="absolute left-[135px] top-1/2 ml-[35px] flex size-[36px] -translate-y-1/2 items-center justify-center rounded-[10px] transition-colors hover:bg-black/5 focus:outline-none focus-visible:outline-none"
-            aria-label="Info"
-            aria-expanded={infoOpen}
+          {/* Hover zone = icon + popover; sits right after the title text */}
+          <div
+            ref={infoWrapRef}
+            className="absolute left-full top-1/2 -translate-y-1/2"
+            onMouseEnter={() => setInfoOpen(true)}
+            onMouseLeave={() => setInfoOpen(false)}
           >
-            <InfoIcon className="size-5" />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setInfoOpen(true)}
+              onFocus={() => setInfoOpen(true)}
+              onBlur={() => setInfoOpen(false)}
+              className="flex size-[36px] items-center justify-center focus:outline-none focus-visible:outline-none"
+              aria-label="Info"
+              aria-expanded={infoOpen}
+              aria-describedby={infoOpen ? "create-konfolio-info-popover" : undefined}
+            >
+              <InfoIcon className="size-5" />
+            </button>
 
-        <div style={popoverStyle}>
-          <div id="create-konfolio-info-popover">
-            <InfoPopover open={infoOpen} text={infoText} onClose={() => setInfoOpen(false)} width={166} />
+            {infoOpen ? (
+              <div
+                id="create-konfolio-info-popover"
+                role="tooltip"
+                onMouseDown={(e) => e.preventDefault()}
+                className="absolute left-1/2 top-full z-50 w-[166px] -translate-x-1/2 pt-[14px]"
+              >
+                <InfoPopover open text={infoText} onClose={() => setInfoOpen(false)} width={166} />
+              </div>
+            ) : null}
           </div>
         </div>
 

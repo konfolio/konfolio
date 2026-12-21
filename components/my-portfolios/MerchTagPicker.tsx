@@ -6,6 +6,15 @@ import DeleteIcon from "@/components/icons/DeleteIcon"
 import PopoverArrow from "@/components/icons/PopoverArrow"
 import PlusIcon from "@/components/icons/PlusIcon"
 import useClickOutside from "@/components/hooks/useClickOutside"
+import {
+  MERCH_ROWS as ROWS,
+  type MerchRow as Row,
+  type MerchGroupKey as GroupKey,
+  normalizeMerchLabel as normalize,
+  keyifyMerchLabel as keyify,
+  splitLowAccuracy,
+  merchTagDisplay,
+} from "@/lib/merchCategories"
 
 const COMMON = [
   "Acrylic Charm",
@@ -16,112 +25,45 @@ const COMMON = [
   "Enamel Pin",
 ] as const
 
-type GroupKey =
-  | "PRINT"
-  | "STICKER"
-  | "SMALL ACCESSORY"
-  | "DESK & STATIONERY"
-  | "APPEARAL & WEARABLE"
-  | "INTERACTIVE"
+const MIN_TAG_ROOM = 70
+const DROPDOWN_MAX_H = 480
+const VIEWPORT_MARGIN = 16
 
-type Row =
-  | { type: "header"; label: GroupKey }
-  | { type: "item"; label: string; group: GroupKey }
-
-const ROWS: Row[] = [
-  { type: "header", label: "PRINT" },
-  { type: "item", group: "PRINT", label: "Lenticular" },
-  { type: "item", group: "PRINT", label: "Photocard" },
-  { type: "item", group: "PRINT", label: "Print" },
-  { type: "item", group: "PRINT", label: "Risograph" },
-  { type: "item", group: "PRINT", label: "Shikishi" },
-  { type: "item", group: "PRINT", label: "Tarot" },
-  { type: "item", group: "PRINT", label: "Zine" },
-  { type: "item", group: "PRINT", label: "Multi Print - Low Accuracy" },
-
-  { type: "header", label: "STICKER" },
-  { type: "item", group: "STICKER", label: "Sticker Binder" },
-  { type: "item", group: "STICKER", label: "Sticker Sheet" },
-  { type: "item", group: "STICKER", label: "Vinyl Sticker" },
-  { type: "item", group: "STICKER", label: "Multi Sticker - Low Accuracy" },
-
-  { type: "header", label: "SMALL ACCESSORY" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Acrylic Charm" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Acrylic Pin" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Button" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Enamel Pin" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Phone Strap" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Photocard Holder" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Wooden Pin" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Multi Charm - Low Accuracy" },
-  { type: "item", group: "SMALL ACCESSORY", label: "Multi Pin - Low Accuracy" },
-
-  { type: "header", label: "DESK & STATIONERY" },
-  { type: "item", group: "DESK & STATIONERY", label: "Album" },
-  { type: "item", group: "DESK & STATIONERY", label: "Bookmark" },
-  { type: "item", group: "DESK & STATIONERY", label: "Candle" },
-  { type: "item", group: "DESK & STATIONERY", label: "Clip" },
-  { type: "item", group: "DESK & STATIONERY", label: "Coaster" },
-  { type: "item", group: "DESK & STATIONERY", label: "Diorama Standee" },
-  { type: "item", group: "DESK & STATIONERY", label: "Glass Bottle" },
-  { type: "item", group: "DESK & STATIONERY", label: "Key Cap" },
-  { type: "item", group: "DESK & STATIONERY", label: "Magnet" },
-  { type: "item", group: "DESK & STATIONERY", label: "Microfiber Cloth" },
-  { type: "item", group: "DESK & STATIONERY", label: "Mouse Pad" },
-  { type: "item", group: "DESK & STATIONERY", label: "Note Pad" },
-  { type: "item", group: "DESK & STATIONERY", label: "Notebook" },
-  { type: "item", group: "DESK & STATIONERY", label: "Pencil Case" },
-  { type: "item", group: "DESK & STATIONERY", label: "Stamp" },
-  { type: "item", group: "DESK & STATIONERY", label: "Standee" },
-  { type: "item", group: "DESK & STATIONERY", label: "Table Cup" },
-  { type: "item", group: "DESK & STATIONERY", label: "Washi Tape" },
-
-  { type: "header", label: "APPEARAL & WEARABLE" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Bandana" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Beanie" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Blanket" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Bracelet" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Bucket Hat" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Cap" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Crewneck" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Earring" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Hair Clip" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Hoodie" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Ita Bag" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Leather Bag" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Nail Decal" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Necklace" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Phone Grip" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Plush Charm" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Plushie" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Pouch" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Shirt" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Sock" },
-  { type: "item", group: "APPEARAL & WEARABLE", label: "Tote Bag" },
-
-  { type: "header", label: "INTERACTIVE" },
-  { type: "item", group: "INTERACTIVE", label: "Build Your Own" },
-  { type: "item", group: "INTERACTIVE", label: "Gachapon" },
-  { type: "item", group: "INTERACTIVE", label: "Mystery Bag" },
-  { type: "item", group: "INTERACTIVE", label: "Stamp Rally" },
-]
-
-function normalize(s: string) {
-  return s.trim().replace(/\s+/g, " ")
+// Counts wrapped rows by grouping children that share the same top position
+function countRows(el: HTMLElement | null, skip?: HTMLElement | null) {
+  if (!el) return 0
+  const tops: number[] = []
+  for (const child of Array.from(el.children) as HTMLElement[]) {
+    if (child === skip || child.offsetParent === null) continue
+    const top = child.offsetTop
+    if (!tops.some((t) => Math.abs(t - top) < 4)) tops.push(top)
+  }
+  return tops.length
 }
 
-function keyify(s: string) {
-  return normalize(s).toLowerCase()
-}
+// True when the row limit is used up and the last row can't fit another tag
+function rowsAreFull(el: HTMLElement | null, maxRows: number, skip?: HTMLElement | null) {
+  if (!el) return false
+  const chips = (Array.from(el.children) as HTMLElement[]).filter(
+    (c) => c !== skip && c.offsetParent !== null,
+  )
+  if (!chips.length) return false
 
-function splitLowAccuracy(label: string) {
-  const re = /\s*-\s*low accuracy\s*$/i
-  const isLow = re.test(label)
-  const base = isLow ? normalize(label.replace(re, "")) : normalize(label)
-  return { base, isLow }
-}
+  const tops: number[] = []
+  for (const c of chips) {
+    if (!tops.some((t) => Math.abs(t - c.offsetTop) < 4)) tops.push(c.offsetTop)
+  }
+  if (tops.length < maxRows) return false
 
-const MIN_TAG_ROOM = 80
+  // Space left on the last row
+  const lastTop = Math.max(...tops)
+  const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+  const used = chips
+    .filter((c) => Math.abs(c.offsetTop - lastTop) < 4)
+    .reduce((sum, c) => sum + c.offsetWidth + gap, 0)
+
+  return el.clientWidth - used < MIN_TAG_ROOM
+}
 
 type Props = {
   maxTags?: number
@@ -134,7 +76,8 @@ type Props = {
   isDarkBanner?: boolean
 
   singleLine?: boolean
-  /** Extra classes for each selected tag, e.g. to match the published tag size */
+  /** Wrap tags, but undo any add that would create more than this many rows */
+  maxRows?: number
   tagClassName?: string
 }
 
@@ -148,6 +91,7 @@ export default function MerchTagPicker({
   layout = "default",
   isDarkBanner = false,
   singleLine = false,
+  maxRows,
   tagClassName = "",
 }: Props) {
   const [internalSelected, setInternalSelected] = useState<string[]>([])
@@ -166,7 +110,10 @@ export default function MerchTagPicker({
 
   const plusBtnRef = useRef<HTMLButtonElement | null>(null)
   const [anchor, setAnchor] = useState<Anchor | null>(null)
+  const [arrowX, setArrowX] = useState<number | null>(null)
 
+  const dropdownRef = useRef<HTMLDivElement | null>(null)
+  const [dropdownMaxH, setDropdownMaxH] = useState<number | null>(null)
   const rowRef = useRef<HTMLDivElement | null>(null)
   // Tag just added, so it can be undone if it doesn't fit on the line
   const pendingAddRef = useRef<string | null>(null)
@@ -176,21 +123,25 @@ export default function MerchTagPicker({
   const limitReached = selected.length >= maxTags
   const selectedSet = useMemo(() => new Set(selected.map(keyify)), [selected])
 
+  // Hide "+" when every allowed row is full
+  const [rowsFull, setRowsFull] = useState(false)
+  const canAdd = !limitReached && !rowsFull
+
   const selectedTagClassName = isDarkBanner
-  ? `
+    ? `
     border-white/30
     text-white
     [&_span]:!text-white
     bg-[rgba(255,255,255,0.1)]
   `
-  : `
+    : `
     border-[#A5A5A5]/50
     text-[#262626]
     [&_span]:!text-[#262626]
   `
 
   const emptyMerchTagClassName = isDarkBanner
-  ? `
+    ? `
     border-white/30
     text-white
     [&_span]:!text-white
@@ -198,7 +149,7 @@ export default function MerchTagPicker({
     [&_path]:stroke-white
     bg-[rgba(255,255,255,0.1)]
   `
-  : `
+    : `
     border-[#A5A5A5]/50
     text-[#A5A5A5]
     [&_span]:!text-[#A5A5A5]
@@ -235,6 +186,18 @@ export default function MerchTagPicker({
     return out
   }, [query, selectedSet])
 
+  // Common picks: hide ones already added, and filter by the search like the rest
+  const visibleCommon = useMemo(() => {
+    const q = keyify(query)
+    return COMMON.filter((label) => {
+      const k = keyify(label)
+      if (selectedSet.has(k)) return false
+      return !q || k.includes(q)
+    })
+  }, [query, selectedSet])
+
+  const hasMatches = visibleCommon.length > 0 || visibleRows.some((r) => r.type === "item")
+
   const addTag = (raw: string) => {
     const label = normalize(raw)
     if (!label) return
@@ -242,7 +205,7 @@ export default function MerchTagPicker({
     if (selectedSet.has(k)) return
     if (selected.length >= maxTags) return
     setSelected([...selected, label])
-    if (singleLine) pendingAddRef.current = label
+    if (singleLine || maxRows) pendingAddRef.current = label
   }
 
   const removeTag = (label: string) => {
@@ -278,33 +241,45 @@ export default function MerchTagPicker({
     setOpen(false)
   }
 
-  const Dropdown =
-    open && !limitReached ? (
-      <div
-        className="
-          relative
-          w-[276px]
-          bg-white
-          rounded-[15px]
-          shadow-[5px_5px_25px_rgba(0,0,0,0.05)]
-          p-[10px]
-          z-[70]
-        "
+  const renderOption = (label: string, key: string) => {
+    const { base, isLow } = splitLowAccuracy(label)
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => pickOption(label)}
+        className="w-full flex items-center justify-between gap-[10px] text-left px-[8px] py-[8px] rounded-[8px] hover:bg-[#F7F7F7]"
       >
-        <div className="absolute left-1/2 -translate-x-1/2 top-[-6px] z-[80] pointer-events-none">
+        <span className="font-inter text-[14px] leading-[140%] text-[#262626]">{base}</span>
+        {isLow ? (
+          <span className="font-inter font-normal text-[9px] leading-[100%] text-[#A5A5A5] whitespace-nowrap">
+            Low Accuracy
+          </span>
+        ) : null}
+      </button>
+    )
+  }
+
+  const groupHeaderClass = "px-[8px] pt-[10px] pb-[6px] font-inter font-normal text-[12px] leading-[140%] text-[#A5A5A5]"
+
+  const Dropdown =
+    open && canAdd ? (
+      <div
+        ref={dropdownRef}
+        data-merch-dropdown
+        className="relative z-[70] flex w-[276px] flex-col rounded-[15px] bg-white p-[10px] shadow-[5px_5px_25px_rgba(0,0,0,0.05)]"
+        style={dropdownMaxH ? { maxHeight: dropdownMaxH } : undefined}
+      >
+        <div
+          className="absolute left-1/2 -translate-x-1/2 top-[-6px] z-[80] pointer-events-none"
+          style={arrowX !== null ? { left: arrowX } : undefined}
+        >
           <PopoverArrow className="w-[27px] h-[8px] block" />
         </div>
 
+        {/* Search stays pinned at the top */}
         <div
-          className="
-            w-full
-            flex items-center
-            px-[10px] py-[10px]
-            border !border-[#A5A5A5]/50
-            rounded-[10px]
-            bg-white
-            gap-[8px]
-          "
+          className="w-full shrink-0 flex items-center px-[10px] py-[10px] border !border-[#A5A5A5]/50 rounded-[10px] bg-white gap-[8px]"
           onClick={() => requestAnimationFrame(() => inputRef.current?.focus())}
         >
           <input
@@ -313,120 +288,44 @@ export default function MerchTagPicker({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onEnter}
             placeholder="Select or type a category"
-            className="
-              flex-1
-              bg-transparent
-              outline-none
-              font-inter font-normal text-[14px] leading-[140%]
-              text-[#262626]
-              placeholder:text-[#A5A5A5]
-            "
+            className="flex-1 bg-transparent outline-none font-inter font-normal text-[14px] leading-[140%] text-[#262626] placeholder:text-[#A5A5A5]"
           />
         </div>
 
-        <div className="pt-[10px]">
-          <p className="m-0 pb-[6px] font-inter font-normal text-[12px] leading-[140%] text-[#A5A5A5]">
-            Commonly Selected
-          </p>
+        {/* Everything below scrolls inside the capped height */}
+        <div className="mt-[4px] min-h-0 flex-1 overflow-y-auto pr-[4px]">
+          {!hasMatches ? (
+            <button
+              type="button"
+              onClick={() => {
+                addTag(query)
+                setQuery("")
+                setOpen(false)
+              }}
+              className="w-full text-left px-[8px] py-[8px] rounded-[8px] hover:bg-[#F7F7F7] font-inter text-[14px] leading-[140%] text-[#262626]"
+            >
+              Add “{normalize(query) || "New category"}”
+            </button>
+          ) : (
+            <div className="flex flex-col">
+              {visibleCommon.length > 0 ? (
+                <>
+                  <div className={groupHeaderClass}>COMMONLY SELECTED</div>
+                  {visibleCommon.map((label) => renderOption(label, `c-${label}`))}
+                </>
+              ) : null}
 
-          <div className="flex flex-col gap-[8px]">
-            {COMMON.map((label) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => {
-                  addTag(label)
-                  setQuery("")
-                  setOpen(false)
-                }}
-                className="w-full flex justify-center hover:opacity-80"
-              >
-                <Tag label={label} showPlus />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="pt-[10px]">
-          <div className="max-h-[230px] overflow-y-auto pr-[4px]">
-            {visibleRows.filter((r) => r.type === "item").length === 0 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  addTag(query)
-                  setQuery("")
-                  setOpen(false)
-                }}
-                className="
-                  w-full text-left
-                  px-[8px] py-[8px]
-                  rounded-[8px]
-                  hover:bg-[#F7F7F7]
-                  font-inter text-[14px] leading-[140%] text-[#262626]
-                "
-              >
-                Add “{normalize(query) || "New category"}”
-              </button>
-            ) : (
-              <div className="flex flex-col">
-                {visibleRows.map((row, idx) => {
-                  if (row.type === "header") {
-                    return (
-                      <div
-                        key={`h-${row.label}-${idx}`}
-                        className="
-                          px-[8px] pt-[10px] pb-[6px]
-                          font-inter font-normal
-                          text-[12px] leading-[140%]
-                          text-[#A5A5A5]
-                        "
-                      >
-                        {row.label}
-                      </div>
-                    )
-                  }
-
-                  const { base, isLow } = splitLowAccuracy(row.label)
-
-                  return (
-                    <button
-                      key={`i-${row.label}-${idx}`}
-                      type="button"
-                      onClick={() => pickOption(row.label)}
-                      className="
-                        w-full
-                        flex items-center justify-between
-                        gap-[10px]
-                        text-left
-                        px-[8px] py-[8px]
-                        rounded-[8px]
-                        hover:bg-[#F7F7F7]
-                      "
-                    >
-                      <span className="font-inter text-[14px] leading-[140%] text-[#262626]">
-                        {base}
-                      </span>
-
-                      {isLow ? (
-                        <span
-                          className="
-                            font-inter font-normal
-                            text-[9px] leading-[100%]
-                            text-[#A5A5A5]
-                            whitespace-nowrap
-                          "
-                        >
-                          Low Accuracy
-                        </span>
-                      ) : (
-                        <span />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+              {visibleRows.map((row, idx) =>
+                row.type === "header" ? (
+                  <div key={`h-${row.label}-${idx}`} className={groupHeaderClass}>
+                    {row.label}
+                  </div>
+                ) : (
+                  renderOption(row.label, `i-${row.label}-${idx}`)
+                ),
+              )}
+            </div>
+          )}
         </div>
       </div>
     ) : null
@@ -476,16 +375,19 @@ export default function MerchTagPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, open])
 
-  // A new tag that pushes the line past its width gets undone
+  // A new tag that breaks the line or row limit gets undone
   useLayoutEffect(() => {
     const label = pendingAddRef.current
     pendingAddRef.current = null
     const row = rowRef.current
-    if (!singleLine || !label || !row) return
-    if (row.scrollWidth <= row.clientWidth + 1) return
+    if (!label || !row) return
+
+    const tooWide = singleLine && row.scrollWidth > row.clientWidth + 1
+    const tooTall = !!maxRows && countRows(row, plusBtnRef.current) > maxRows
+    if (!tooWide && !tooTall) return
 
     setSelected(selected.filter((t) => keyify(t) !== keyify(label)))
-    setHint(`No room for “${label}”. Remove a tag to add it.`)
+    setHint(`No room for “${merchTagDisplay(label)}”. Remove a tag to add it.`)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected])
 
@@ -512,11 +414,25 @@ export default function MerchTagPicker({
 
   // Close the dropdown if the line fills up while it's open
   useEffect(() => {
-    if (noRoom && open) {
+    if ((noRoom || rowsFull) && open) {
       setOpen(false)
       setAnchor(null)
     }
-  }, [noRoom, open])
+  }, [noRoom, rowsFull, open])
+
+  useLayoutEffect(() => {
+    const row = rowRef.current
+    if (!maxRows || !row) {
+      setRowsFull(false)
+      return
+    }
+    // The inline "+" is skipped so hiding it doesn't change the result
+    const measure = () => setRowsFull(rowsAreFull(row, maxRows, plusBtnRef.current))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [maxRows, selected])
 
   // Hide the "no room" message after a few seconds
   useEffect(() => {
@@ -525,13 +441,34 @@ export default function MerchTagPicker({
     return () => clearTimeout(t)
   }, [hint])
 
+  // Keep the dropdown inside the window: cap its height to the space below it
+  useLayoutEffect(() => {
+    if (!open) return
+
+    const measure = () => {
+      const el = dropdownRef.current
+      if (!el) return
+      const top = el.getBoundingClientRect().top
+      const room = window.innerHeight - top - VIEWPORT_MARGIN
+      setDropdownMaxH(Math.max(160, Math.min(DROPDOWN_MAX_H, room)))
+    }
+
+    measure()
+    window.addEventListener("resize", measure)
+    window.addEventListener("scroll", measure, true)
+    return () => {
+      window.removeEventListener("resize", measure)
+      window.removeEventListener("scroll", measure, true)
+    }
+  }, [open, anchor, selected.length])
+
   if (layout === "inlineLeft") {
     const TagChip = (label: string) => (
       <div key={label} className="relative group flex shrink-0">
-        <Tag label={label} className={`${selectedTagClassName} ${tagClassName}`} />
+        <Tag label={merchTagDisplay(label)} className={`${selectedTagClassName} ${tagClassName}`} />
         <button
           type="button"
-          aria-label={`Remove ${label}`}
+          aria-label={`Remove ${merchTagDisplay(label)}`}
           onClick={() => removeTag(label)}
           className="
             absolute
@@ -552,7 +489,7 @@ export default function MerchTagPicker({
       </div>
     )
 
-    const PlusTrigger = !limitReached ? (
+    const PlusTrigger = canAdd ? (
       <button
         ref={plusBtnRef}
         type="button"
@@ -599,9 +536,8 @@ export default function MerchTagPicker({
         <div ref={wrapRef} className="relative w-full">
           <div
             ref={rowRef}
-            className={`flex w-full flex-row items-center gap-[10px] ${
-              singleLine ? "flex-nowrap overflow-hidden" : "flex-wrap"
-            }`}
+            className={`flex w-full flex-row items-center gap-[10px] ${singleLine ? "flex-nowrap overflow-hidden" : "flex-wrap"
+              }`}
           >
             {selected.map((label) => TagChip(label))}
             {PlusTrigger}
@@ -610,9 +546,8 @@ export default function MerchTagPicker({
           {hint ? (
             <p
               role="status"
-              className={`absolute left-0 top-full m-0 mt-[4px] whitespace-nowrap font-inter text-[12px] ${
-                isDarkBanner ? "text-white/60" : "text-[#A5A5A5]"
-              }`}
+              className={`absolute left-0 top-full m-0 mt-[4px] whitespace-nowrap font-inter text-[12px] ${isDarkBanner ? "text-white/60" : "text-[#A5A5A5]"
+                }`}
             >
               {hint}
             </p>
@@ -630,81 +565,103 @@ export default function MerchTagPicker({
               {Dropdown}
             </div>
           ) : null}
+
+
         </div>
       </div>
     )
   }
 
-  return (
-    <div className="w-[276px] flex flex-col items-center gap-[12px]">
-      {selected.length > 0 ? (
-        <div className="w-[276px] flex flex-row flex-wrap justify-center items-center content-center gap-[10px]">
-          {selected.map((label) => (
-            <div key={label} className="relative group flex">
-              <Tag label={label} className={`${selectedTagClassName} ${tagClassName}`} />
-              <button
-                type="button"
-                aria-label={`Remove ${label}`}
-                onClick={() => removeTag(label)}
-                className="
-                  absolute
-                  right-[-5.25px] top-1/2 -translate-y-1/2
-                  w-[17.25px] h-[17.25px]
-                  flex items-center justify-center
-                  bg-[#A5A5A5]
-                  rounded-full
-                  opacity-0 transition-opacity
-                  group-hover:opacity-100
-                  z-10
-                  [&_path]:stroke-[#FFFFFF]
-                  [&_path]:fill-[#FFFFFF]
-                "
-              >
-                <DeleteIcon className="w-[13.42px] h-[13.42px] cursor-pointer" />
-              </button>
-            </div>
-          ))}
+  const PlusDefault = canAdd ? (
+    <button
+      ref={plusBtnRef}
+      type="button"
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (open) {
+          setOpen(false)
+          return
+        }
+        // Point the dropdown arrow at the "+"
+        const wrap = wrapRef.current
+        const btn = plusBtnRef.current
+        if (wrap && btn) {
+          const w = wrap.getBoundingClientRect()
+          const b = btn.getBoundingClientRect()
+          setArrowX(b.left - w.left + b.width / 2)
+        }
+        onMerchClick?.()
+        setOpen(true)
+        requestAnimationFrame(() => inputRef.current?.focus())
+      }}
+      className="shrink-0 hover:opacity-90"
+      aria-label="Add merch tags"
+    >
+      {selected.length === 0 ? (
+        <Tag label="Merch" showPlus className={emptyMerchTagClassName} />
+      ) : (
+        <div
+          className="
+          w-[24px] h-[24px]
+          flex items-center justify-center
+          p-[4px]
+          rounded-full
+          border !border-[#A5A5A5]/50
+          bg-[rgba(255,255,255,0.1)]
+          [&_path]:stroke-[#A5A5A5]
+          cursor-pointer
+        "
+        >
+          <PlusIcon />
         </div>
+      )}
+    </button>
+  ) : null
+
+  return (
+    <div ref={wrapRef} className="relative w-[276px] flex flex-col items-center gap-[12px]">
+      <div
+        ref={rowRef}
+        className="w-[276px] flex flex-row flex-wrap justify-center items-center content-center gap-[10px]"
+      >
+        {selected.map((label) => (
+          <div key={label} className="relative group flex">
+            <Tag label={merchTagDisplay(label)} className={`${selectedTagClassName} ${tagClassName}`} />
+            <button
+              type="button"
+              aria-label={`Remove ${merchTagDisplay(label)}`}
+              onClick={() => removeTag(label)}
+              className="
+              absolute
+              right-[-5.25px] top-1/2 -translate-y-1/2
+              w-[17.25px] h-[17.25px]
+              flex items-center justify-center
+              bg-[#A5A5A5]
+              rounded-full
+              opacity-0 transition-opacity
+              group-hover:opacity-100
+              z-10
+              [&_path]:stroke-[#FFFFFF]
+              [&_path]:fill-[#FFFFFF]
+            "
+            >
+              <DeleteIcon className="w-[13.42px] h-[13.42px] cursor-pointer" />
+            </button>
+          </div>
+        ))}
+
+        {PlusDefault}
+      </div>
+
+      {hint ? (
+        <p role="status" className={`m-0 text-center font-inter text-[12px] ${isDarkBanner ? "text-white/60" : "text-[#A5A5A5]"}`}>
+          {hint}
+        </p>
       ) : null}
 
-      {!limitReached ? (
-        <div className="relative w-full flex justify-center" ref={wrapRef}>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              setOpen((v) => !v)
-              onMerchClick?.()
-              requestAnimationFrame(() => inputRef.current?.focus())
-            }}
-            className="hover:opacity-90"
-            aria-label="Add merch tags"
-          >
-            {selected.length === 0 ? (
-              <Tag label="Merch" showPlus className={emptyMerchTagClassName} />
-            ) : (
-              <div
-                className="
-                  w-[24px] h-[24px]
-                  flex items-center justify-center
-                  p-[4px]
-                  rounded-full
-                  border border-![#A5A5A5]/50
-                  bg-[rgba(255,255,255,0.1)]
-                  [&_path]:stroke-[#A5A5A5]
-                  cursor-pointer
-                "
-              >
-                <PlusIcon />
-              </div>
-            )}
-          </button>
-
-          {open ? (
-            <div className="absolute left-1/2 -translate-x-1/2 top-[34px]">{Dropdown}</div>
-          ) : null}
-        </div>
+      {open && canAdd ? (
+        <div className="absolute left-1/2 top-full z-[70] mt-[10px] -translate-x-1/2">{Dropdown}</div>
       ) : null}
     </div>
   )

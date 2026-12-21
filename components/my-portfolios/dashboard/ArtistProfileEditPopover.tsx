@@ -494,8 +494,8 @@ export default function ArtistProfileEditPopover({
         setLastNameText(l);
 
         const pref = String(r2.preferred_name ?? "").trim();
-      pn = pref;
-      setPreferredNameText(pref);
+        pn = pref;
+        setPreferredNameText(pref);
 
         const em = String(r2.email ?? "").trim();
         if (em) setEmailText(em);
@@ -748,6 +748,25 @@ export default function ArtistProfileEditPopover({
     setSalesPermitYes(false);
   }
 
+  // Freeze the page behind the popup while it's open
+  useEffect(() => {
+    if (!open) return
+
+    const body = document.body
+    const prevOverflow = body.style.overflow
+    const prevPaddingRight = body.style.paddingRight
+
+    // Keep the layout from jumping when the page scrollbar disappears
+    const scrollbarW = window.innerWidth - document.documentElement.clientWidth
+    body.style.overflow = "hidden"
+    if (scrollbarW > 0) body.style.paddingRight = `${scrollbarW}px`
+
+    return () => {
+      body.style.overflow = prevOverflow
+      body.style.paddingRight = prevPaddingRight
+    }
+  }, [open])
+
   if (!open) return null;
 
   const avatarSrc =
@@ -780,7 +799,7 @@ export default function ArtistProfileEditPopover({
   ].join(" ");
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto overflow-x-hidden px-4 py-6 sm:px-6">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-6 sm:px-6">
       <button
         aria-label="Close"
         onClick={onClose}
@@ -793,7 +812,7 @@ export default function ArtistProfileEditPopover({
           relative z-[1]
           w-full
           max-w-[995px]
-          max-h-[calc(100vh-48px)]
+          max-h-[min(800px,calc(100vh-96px))]
           overflow-hidden
           rounded-[15px]
           bg-white
@@ -806,10 +825,10 @@ export default function ArtistProfileEditPopover({
           onClick={onClose}
           className="absolute right-[18px] top-[18px] z-[5] flex h-[26px] w-[26px] cursor-pointer items-center justify-center"
         >
-          <DeleteIcon className="h-[26px] w-[26px]" />
+          <DeleteIcon className="h-[26px] w-[26px] text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]" />
         </button>
 
-        <div className="max-h-[calc(100vh-48px)] overflow-y-auto overflow-x-hidden px-5 pb-[92px] pt-0 sm:px-8 md:px-[80px] md:pb-0 lg:px-[130px]">
+        <div className="max-h-[min(800px,calc(100vh-96px))] overflow-y-auto overflow-x-hidden overscroll-contain px-5 pb-[92px] pt-0 sm:px-8 md:px-[80px] md:pb-0 lg:px-[130px]">
           <div className="sticky top-0 z-[2] bg-white">
             <div className="flex flex-col gap-[12px] py-[25px] pr-[44px] md:flex-row md:items-center md:pr-0">
               <p className="flex-1 text-[12px] leading-[130%] text-[#A5A5A5] md:whitespace-nowrap">
@@ -917,40 +936,38 @@ export default function ArtistProfileEditPopover({
                 <div className="flex flex-wrap content-start items-start gap-x-[15px] gap-y-[10px]">
                   <div className="w-full sm:w-[200px]">
                     <p className="w-full truncate text-[15px] leading-[150%] font-normal text-black/40">
-  {firstNameText}
-</p>
+                      {firstNameText}
+                    </p>
                   </div>
 
                   <div className="w-full sm:w-[200px]">
                     <p className="w-full truncate text-[15px] leading-[150%] font-normal text-black/40">
-  {lastNameText}
-</p>
+                      {lastNameText}
+                    </p>
                   </div>
 
                   <div className="w-full sm:w-[200px]">
                     <EditableInline
-  value={preferredNameText}
-  placeholder="Preferred Name"
-  textClassName={`text-[15px] leading-[150%] font-normal ${
-    preferredNameText.trim() ? "text-[#262626]" : "text-[#D3D3D3]"
-  }`}
-  onChange={setPreferredNameText}
-  onTrash={() => setPreferredNameText("")}
-/>
+                      value={preferredNameText}
+                      placeholder="Preferred Name"
+                      textClassName={`text-[15px] leading-[150%] font-normal ${preferredNameText.trim() ? "text-[#262626]" : "text-[#D3D3D3]"
+                        }`}
+                      onChange={setPreferredNameText}
+                      onTrash={() => setPreferredNameText("")}
+                    />
                   </div>
                 </div>
 
                 <p className="text-[12px] italic leading-[140%] text-[#A5A5A5]">
-  {(
-    preferredNameText.trim() ||
-    [firstNameText.trim(), lastNameText.trim()].filter(Boolean).join(" ")
-  )
-    ? `“${
-        preferredNameText.trim() ||
-        [firstNameText.trim(), lastNameText.trim()].filter(Boolean).join(" ")
-      }” will be shown on your portfolio.`
-    : "Add your name to show it on your portfolio."}
-</p>
+                  {(
+                    preferredNameText.trim() ||
+                    [firstNameText.trim(), lastNameText.trim()].filter(Boolean).join(" ")
+                  )
+                    ? `“${preferredNameText.trim() ||
+                    [firstNameText.trim(), lastNameText.trim()].filter(Boolean).join(" ")
+                    }” will be shown on your portfolio.`
+                    : "Add your name to show it on your portfolio."}
+                </p>
 
                 <div className="mt-[40px] w-full md:mt-[50px]">
                   <p className="w-full truncate text-[15px] font-normal leading-[150%] text-black/40">

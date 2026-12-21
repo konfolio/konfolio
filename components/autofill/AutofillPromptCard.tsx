@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useAutofillProfile } from "@/hooks/useAutofillProfile";
+import WandIcon from "@/components/icons/WandIcon";
 
 export default function AutofillPromptCard({
   onClick,
@@ -36,16 +37,7 @@ export default function AutofillPromptCard({
         className="flex items-center gap-[6px] h-[34px] px-[16px] rounded-full bg-[#262626] text-[13px] text-white hover:opacity-80 shrink-0"
       >
         Autofill
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-          <path
-            d="M8 1.5l1.1 3.4L12.5 6l-3.4 1.1L8 10.5l-1.1-3.4L3.5 6l3.4-1.1L8 1.5z"
-            fill="currentColor"
-          />
-          <path
-            d="M13 9l.6 1.9L15.5 11.5l-1.9.6L13 14l-.6-1.9-1.9-.6 1.9-.6L13 9z"
-            fill="currentColor"
-          />
-        </svg>
+        <WandIcon className="size-[13px] shrink-0" />
       </button>
     </div>
   );

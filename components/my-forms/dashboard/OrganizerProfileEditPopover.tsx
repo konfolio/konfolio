@@ -449,6 +449,25 @@ export default function OrganizerProfileEditPopover({
     router.refresh();
   }
 
+  // Freeze the page behind the popup while it's open
+  useEffect(() => {
+    if (!open) return
+
+    const body = document.body
+    const prevOverflow = body.style.overflow
+    const prevPaddingRight = body.style.paddingRight
+
+    // Keep the layout from jumping when the page scrollbar disappears
+    const scrollbarW = window.innerWidth - document.documentElement.clientWidth
+    body.style.overflow = "hidden"
+    if (scrollbarW > 0) body.style.paddingRight = `${scrollbarW}px`
+
+    return () => {
+      body.style.overflow = prevOverflow
+      body.style.paddingRight = prevPaddingRight
+    }
+  }, [open])
+
   if (!open) return null;
 
   const linksCount = countLinks(linksMap);
@@ -467,8 +486,8 @@ export default function OrganizerProfileEditPopover({
         className={[
           "relative bg-white rounded-[15px]",
           "shadow-[5px_5px_25px_rgba(0,0,0,0.10)]",
-          "w-[995px]",
-          "max-h-[calc(100vh-64px)]",
+          "w-full max-w-[995px]",
+          "max-h-[min(800px,calc(100vh-96px))]",
           "overflow-hidden",
         ].join(" ")}
         role="dialog"
@@ -483,7 +502,7 @@ export default function OrganizerProfileEditPopover({
           <DeleteIcon className="w-[26px] h-[26px]" />
         </button>
 
-        <div className="relative max-h-[calc(100vh-64px)] overflow-y-auto px-[130px]">
+        <div className="relative max-h-[min(800px,calc(100vh-96px))] overflow-y-auto overscroll-contain px-[130px]">
           <div className="sticky top-0 z-[2] bg-white">
             <div className="flex flex-row items-center py-[25px]">
               <p className="flex-1 text-[12px] leading-[130%] text-[#A5A5A5] whitespace-nowrap">

@@ -1,13 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  keyifyMerchLabel,
-  normalizeMerchLabel,
-  splitLowAccuracy,
-  MERCH_ROWS,
-  type MerchRow,
-} from "@/lib/merchCategories";
+import { keyifyMerchLabel, normalizeMerchLabel, splitLowAccuracy, merchTagDisplay, MERCH_ROWS, type MerchRow } from "@/lib/merchCategories";
 import DeleteIcon from "@/components/icons/DeleteIcon";
 import PlusIcon from "@/components/icons/PlusIcon";
 
@@ -263,11 +257,11 @@ export default function MerchTagsField({
           {selected.map((tag) => (
             <div key={tag} className="relative group">
               <div className="inline-flex h-[24px] items-center justify-center gap-[7px] whitespace-nowrap rounded-full border border-[#A5A5A5]/50 px-[22px] py-[7px] font-inter font-normal text-[14px] leading-[140%] text-[#262626]">
-                {tag}
+                {merchTagDisplay(tag)}
               </div>
               <button
                 type="button"
-                aria-label={`Remove ${tag}`}
+                aria-label={`Remove ${merchTagDisplay(tag)}`}
                 onClick={() => removeTag(tag)}
                 className="absolute right-[-5.25px] top-1/2 z-10 flex h-[17.25px] w-[17.25px] -translate-y-1/2 items-center justify-center rounded-full bg-[#A5A5A5] text-white opacity-0 transition-opacity group-hover:opacity-100"
               >
