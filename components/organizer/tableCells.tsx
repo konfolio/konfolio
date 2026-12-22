@@ -1,7 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { ExternalLink } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Check, Copy, ExternalLink } from "lucide-react";
 
 export const cellText = "line-clamp-3 break-words leading-[18px]";
 /** Empty answers ("—") in grey, real answers in black */
@@ -60,6 +60,41 @@ export function OpenLinkButton({
   );
 }
 
+/** Hover button that copies a cell's text; shows a check once copied */
+export function CopyCellButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+
+  const copy = async (e: React.MouseEvent) => {
+    e.stopPropagation(); // don't open the drawer
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      // clipboard blocked; nothing to do
+    }
+  };
+
+  const Icon = copied ? Check : Copy;
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={copied ? "Copied" : label}
+      title={copied ? "Copied" : "Copy email"}
+      tabIndex={-1}
+      className="absolute right-[8px] top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md border border-zinc-200 bg-white text-[#262626] opacity-0 shadow-sm transition-opacity hover:bg-zinc-50 group-hover/copy:opacity-100"
+    >
+      <Icon size={16} strokeWidth={1.75} />
+    </button>
+  );
+}
+
 /** Grows a textarea with its text up to 3 lines, then scrolls */
 function useAutoGrow(ref: RefObject<HTMLTextAreaElement | null>, deps: unknown[]) {
   useLayoutEffect(() => {
@@ -89,7 +124,6 @@ function ClickToEdit({
       role="button"
       tabIndex={0}
       aria-label={`Edit ${label}`}
-      title="Click to edit"
       onClick={(e) => {
         e.stopPropagation();
         onStart();

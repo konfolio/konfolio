@@ -9,22 +9,32 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Check, Copy, ExternalLink, Lock, LockOpen, MapPin } from "lucide-react";
-import { builtinKeyByField, type AppRow, type Field } from "./ApplicationsTable";
+import { Check, Copy, ExternalLink, Info, Lock, LockOpen, MapPin } from "lucide-react";
+import InfoPopover from "@/components/icons/InfoPopover";
+import {
+  builtinKeyByField,
+  columnsOnForm,
+  syncFieldColumns,
+  valuesStorageKeyFor,
+  withBuiltins,
+  type AppRow,
+  type ColumnConfig,
+  type Field,
+} from "./ApplicationsTable";
+import {
+  answerText,
+  columnsStorageKeyFor,
+  COLUMNS_SYNC_EVENT,
+  useAnswerOverrides,
+} from "./answerOverrides";
 import { formatTimeSubmitted, linkHref, OpenLinkButton } from "./tableCells";
 import type { PortfolioHeaderControls } from "./OrganizerFormHeader";
 import ApplicantsExpand from "./ApplicantsExpand";
 import { stripHtml } from "@/components/forms/RichText";
 import type { SocialKey } from "@/lib/socialKeys";
 import { parseEventLine } from "@/lib/previousVends";
+import CustomStatusSelect from "./CustomStatusSelect";
 import StatusSelect, { useStatusOptions } from "./StatusSelect";
-import {
-  answerText,
-  columnsStorageKeyFor,
-  COLUMNS_SYNC_EVENT,
-  useAnswerOverrides,
-  useEditableFieldKeys,
-} from "./answerOverrides";
 import type { HistoryEntryInput } from "@/hooks/useUndoHistory";
 
 import HomeIcon from "@/components/icons/HomeIcon";
@@ -55,6 +65,8 @@ const OTHER_STATUS_LABELS: Record<AppRow["status"], string> = {
   accepted: "Accept",
   rejected: "Reject",
   pending: "Pending",
+  waitlist: "Waitlist",
+  declined: "Declined",
 };
 
 const OTHER_STATUS_STYLES: Record<AppRow["status"], string> = {
@@ -67,6 +79,7 @@ type OtherApplication = {
   id: string;
   status: AppRow["status"];
   formTitle: string | null;
+  createdAt?: string | null;
 };
 
 /** Applications kept mounted on each side of the active one (instant paging) */
@@ -670,50 +683,41 @@ function ExternalPortfolioCard({ app }: { app: AppRow }) {
   );
 }
 
-/* ---------- Question columns locked in the table ---------- */
-type StoredColumn = { id: string; kind: string; fieldKey?: string; locked?: boolean };
+/* ---------- Table layout, shared through localStorage ---------- */
+type ColumnValues = Record<string, Record<string, string>>;
+const NO_COLUMNS: ColumnConfig[] = [];
+const NO_VALUES: ColumnValues = {};
 
-function readColumns(formId: string): StoredColumn[] {
+function readStored<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(columnsStorageKeyFor(formId));
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
-    return [];
+    return fallback;
   }
 }
 
-type ColumnTarget = { kind: "field" | "builtin"; key: string };
+/** Saves and tells the table (and other drawer items) */
+function writeStored(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(COLUMNS_SYNC_EVENT, { detail: key }));
+}
 
-/** Locked question columns and locked built-in columns, kept in sync with the table */
-function useColumnLocks(formId: string) {
-  const [locks, setLocks] = useState(() => ({
-    field: new Set<string>(),
-    builtin: new Set<string>(),
-  }));
-
-  useEffect(() => {
-    const storageKey = columnsStorageKeyFor(formId);
-    const sync = () => {
-      const anyUnlocked = new Map<string, boolean>();
-      const builtin = new Set<string>();
-      for (const c of readColumns(formId)) {
-        if (c.kind === "field" && c.fieldKey) {
-          anyUnlocked.set(c.fieldKey, (anyUnlocked.get(c.fieldKey) ?? false) || !c.locked);
-        }
-        // The original built-in column (copies have their own ids)
-        if (c.kind === "builtin" && c.locked) builtin.add(c.id);
-      }
-      const field = new Set([...anyUnlocked].filter(([, unlocked]) => !unlocked).map(([k]) => k));
-      setLocks({ field, builtin });
-    };
-
+/** Stored value that follows table changes; `fallback` must be a stable reference */
+function useStored<T>(key: string, fallback: T): T {
+  const [value, setValue] = useState<T>(fallback);
+  useLayoutEffect(() => {
+    const sync = () => setValue(readStored(key, fallback));
     sync();
     const onSync = (e: Event) => {
-      if ((e as CustomEvent).detail === storageKey) sync();
+      if ((e as CustomEvent).detail === key) sync();
     };
     const onStorage = (e: StorageEvent) => {
-      if (e.key === storageKey) sync();
+      if (e.key === key) sync();
     };
     window.addEventListener(COLUMNS_SYNC_EVENT, onSync);
     window.addEventListener("storage", onStorage);
@@ -721,29 +725,66 @@ function useColumnLocks(formId: string) {
       window.removeEventListener(COLUMNS_SYNC_EVENT, onSync);
       window.removeEventListener("storage", onStorage);
     };
-  }, [formId]);
-
-  return locks;
+  }, [key, fallback]);
+  return value;
 }
 
-/** Locks/unlocks a column in the saved table layout and tells the table */
-function setColumnLocked(formId: string, target: ColumnTarget, locked: boolean) {
-  const storageKey = columnsStorageKeyFor(formId);
-  const cols = readColumns(formId);
-  const column =
-    target.kind === "builtin"
-      ? cols.find((c) => c.kind === "builtin" && c.id === target.key)
-      : cols.find((c) => c.id === `field-${target.key}`) ??
-      cols.find((c) => c.kind === "field" && c.fieldKey === target.key);
-  if (!column) return;
+/** Columns visible in the table, in table order */
+function useTableColumns(formId: string, fields: Field[] | undefined): ColumnConfig[] {
+  const saved = useStored(columnsStorageKeyFor(formId), NO_COLUMNS);
+  return useMemo(() => {
+    let cols = withBuiltins(saved);
+    if (saved.length === 0) {
+      // No saved layout yet: same defaults as the table
+      const all = fields ?? [];
+      const builtin = builtinKeyByField(all);
+      const questions = all
+        .filter((f) => f.field_key && !builtin.has(f.field_key))
+        .sort((a, b) => a.sort_order - b.sort_order);
+      cols = syncFieldColumns(cols, questions, false);
+    }
+    return columnsOnForm(cols, fields ?? []).filter((c) => !c.removed && !c.hidden);
+  }, [saved, fields]);
+}
 
-  const next = cols.map((c) => (c === column ? { ...c, locked } : c));
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
-  } catch {
-    return;
+function setColumnLocked(formId: string, id: string, locked: boolean) {
+  const key = columnsStorageKeyFor(formId);
+  const cols = readStored(key, NO_COLUMNS);
+  writeStored(key, cols.map((c) => (c.id === id ? { ...c, locked } : c)));
+}
+
+function setColumnValue(formId: string, columnId: string, appId: string, value: string) {
+  const key = valuesStorageKeyFor(formId);
+  const all = readStored(key, NO_VALUES);
+  writeStored(key, { ...all, [columnId]: { ...(all[columnId] ?? {}), [appId]: value } });
+}
+
+/** The applicant's own value for a built-in column */
+function builtinValue(app: AppRow, key: string, fields: Field[]): unknown {
+  const a = app.applicant;
+  const answer = () => {
+    let fieldKey: string | undefined;
+    builtinKeyByField(fields).forEach((builtin, k) => {
+      if (builtin === key) fieldKey = k;
+    });
+    if (!fieldKey) return "";
+    const id = fields.find((f) => f.field_key === fieldKey)?.id;
+    return (id ? app.answers?.[id] : undefined) ?? app.answers?.[fieldKey] ?? "";
+  };
+  switch (key) {
+    case "first":
+      return a.firstName ?? "";
+    case "last":
+      return a.lastName ?? "";
+    case "business":
+      return a.businessName ?? "";
+    case "email":
+      return a.email ?? answer();
+    case "location":
+      return a.location ?? answer();
+    default:
+      return answer();
   }
-  window.dispatchEvent(new CustomEvent(COLUMNS_SYNC_EVENT, { detail: storageKey }));
 }
 
 /** Grey lock next to a question; click it for "Unlock Column" */
@@ -803,24 +844,150 @@ function LockedColumnBadge({ onUnlock }: { onUnlock?: () => void }) {
   );
 }
 
-/** Label above a block in the details panel */
+/** Info icon next to a label; click it for a short explanation */
+function InfoBadge({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    // Capture + stop, so Escape closes this popover instead of the whole drawer
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="relative shrink-0">
+      <button
+        type="button"
+        aria-label="More info"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="grid size-[20px] place-items-center text-[#A5A5A5] hover:text-[#262626]"
+      >
+        <Info size={14} strokeWidth={1.5} />
+      </button>
+      {open && (
+        <div className="absolute left-1/2 top-full z-30 mt-[10px] w-[220px] -translate-x-1/2">
+          <InfoPopover open onClose={() => setOpen(false)} text={text} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DetailSection({
   label,
+  info,
   accessory,
   children,
 }: {
   label: string;
-  /** Shown right after the label (e.g. the lock) */
+  /** Explanation behind an info icon beside the label */
+  info?: string;
+  /** Shown at the end of the label row (e.g. the lock) */
   accessory?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-[10px]">
       <div className="flex min-w-0 items-center gap-[6px]">
-        <p className="m-0 min-w-0 flex-1 text-[15px] leading-[1.4] text-[#262626]">{label}</p>
+        <p className={`m-0 min-w-0 text-[15px] leading-[1.4] text-[#262626] ${info ? "" : "flex-1"}`}>
+          {label}
+        </p>
+        {info && <InfoBadge text={info} />}
         {accessory}
       </div>
       {children}
+    </div>
+  );
+}
+
+/** Tags shown before the "more" toggle */
+const VISIBLE_TAGS = 4;
+
+/** Applicant's tags with their usage in the form; extras sit behind "more" */
+function TagUsageList({ tags }: { tags: NonNullable<AppRow["tagUsage"]> }) {
+  const [expanded, setExpanded] = useState(false);
+  const hiddenCount = tags.length - VISIBLE_TAGS;
+  const sorted = [...tags].sort((a, b) => a.percentage - b.percentage);
+  const shown = expanded ? sorted : sorted.slice(0, VISIBLE_TAGS);
+
+  return (
+    <div className="flex flex-col items-start gap-[10px]">
+      {shown.map(({ tag, percentage }) => (
+        <div key={tag} className="flex flex-wrap items-center gap-[8px] text-[15px] leading-none">
+          <span className="flex h-[25px] items-center rounded-full border border-[#A5A5A5] px-[20px]">
+            {tag}
+          </span>
+          <span>{percentage}%</span>
+        </div>
+      ))}
+
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="flex items-center gap-[6px] text-[15px] leading-[1.4] text-[#A5A5A5] hover:text-[#262626]"
+        >
+          {expanded ? "less" : `${hiddenCount} more`}
+          <ArrowDown className={`shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Forms shown before the "more" toggle */
+const VISIBLE_FORMS = 4;
+
+/** Applicant's other applications, most recent first; extras sit behind "more" */
+function OtherApplicationsList({ applications }: { applications: OtherApplication[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const time = (a: OtherApplication) => Date.parse(a.createdAt ?? "") || 0;
+  const sorted = [...applications].sort((a, b) => time(b) - time(a));
+  const hiddenCount = sorted.length - VISIBLE_FORMS;
+  const shown = expanded ? sorted : sorted.slice(0, VISIBLE_FORMS);
+
+  return (
+    <div className="flex flex-col gap-[8px]">
+      {shown.map((a) => (
+        <div key={a.id} className="flex min-w-0 items-center gap-[12px]">
+          <span className="min-w-0 truncate text-[15px] leading-[1.4]">
+            {a.formTitle ?? "Untitled Form"}
+          </span>
+          <span
+            className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending}`}
+          >
+            {OTHER_STATUS_LABELS[a.status] ?? a.status}
+          </span>
+        </div>
+      ))}
+
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="flex w-fit items-center gap-[6px] text-[15px] leading-[1.4] text-[#A5A5A5] hover:text-[#262626]"
+        >
+          {expanded ? "less" : `${hiddenCount} more`}
+          <ArrowDown className={`shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
+        </button>
+      )}
     </div>
   );
 }
@@ -848,16 +1015,35 @@ function ApplicationFeedItem({
   const [otherApplications, setOtherApplications] = useState<OtherApplication[]>([]);
   const [statusOptions, saveStatusOptions] = useStatusOptions(formId);
   const { overrides: answerOverrides, editAnswer } = useAnswerOverrides(formId, onHistory);
-  const editableKeys = useEditableFieldKeys(formId);
-  const columnLocks = useColumnLocks(formId);
-  const builtinByField = useMemo(() => builtinKeyByField(fields ?? []), [fields]);
+  const columns = useTableColumns(formId, fields);
+  const columnValues = useStored(valuesStorageKeyFor(formId), NO_VALUES);
 
-  const unlockColumn = (target: ColumnTarget) => {
-    setColumnLocked(formId, target, false);
+  // Follow status/notes changes made in the table
+  useEffect(() => setStatus(app.status ?? "pending"), [app.status]);
+  useEffect(() => setNotes(app.organizerNotes ?? ""), [app.organizerNotes]);
+
+  const unlockColumn = (id: string) => {
+    setColumnLocked(formId, id, false);
     // ⌘Z puts the lock back
     onHistory?.({
-      undo: () => setColumnLocked(formId, target, true),
-      redo: () => setColumnLocked(formId, target, false),
+      undo: () => setColumnLocked(formId, id, true),
+      redo: () => setColumnLocked(formId, id, false),
+    });
+  };
+
+  const editColumnValue = (columnId: string, value: string) => {
+    const current = () =>
+      readStored(valuesStorageKeyFor(formId), NO_VALUES)[columnId]?.[app.id] ?? "";
+    const before = current();
+    let after = value;
+    setColumnValue(formId, columnId, app.id, value);
+    onHistory?.({
+      key: `cell:${columnId}:${app.id}`,
+      undo: () => {
+        after = current();
+        setColumnValue(formId, columnId, app.id, before);
+      },
+      redo: () => setColumnValue(formId, columnId, app.id, after),
     });
   };
 
@@ -918,10 +1104,135 @@ function ApplicationFeedItem({
     }
   };
 
-  const answers = app.answers ?? {};
-  const questionFields = fields
-    ? [...fields].sort((a, b) => a.sort_order - b.sort_order)
-    : Object.keys(answers).map((key) => ({ id: key, field_key: key, label: key.replace(/_/g, " ") }));
+  const boxClass =
+    "block w-full rounded-[15px] bg-[#F7F7F7] px-[15px] py-[10px] text-[15px] leading-[1.4] text-[#262626] outline-none placeholder:text-[#A5A5A5] focus:bg-[#F2F2F2] disabled:opacity-60";
+
+  const renderColumn = (c: ColumnConfig) => {
+    if (c.kind === "divider") return <div key={c.id} aria-hidden className="h-px bg-black/10" />;
+    // Already shown as the portfolio preview
+    if (c.builtinKey === "konfolio") return null;
+
+    const label = stripHtml(c.label) || "Question";
+    const section = (children: ReactNode) => (
+      <DetailSection
+        key={c.id}
+        label={label}
+        accessory={
+          c.locked ? (
+            <LockedColumnBadge onUnlock={viewOnly ? undefined : () => unlockColumn(c.id)} />
+          ) : null
+        }
+      >
+        {children}
+      </DetailSection>
+    );
+
+    if (c.builtinKey === "notes") {
+      return section(
+        <textarea
+          value={notes}
+          readOnly={c.locked}
+          onChange={(e) => setNotes(e.target.value)}
+          onBlur={handleNotesBlur}
+          aria-label={label}
+          rows={2}
+          className={`${boxClass} resize-none [field-sizing:content]`}
+        />,
+      );
+    }
+
+    if (c.builtinKey === "status") {
+      return section(
+        <StatusSelect
+          value={status}
+          options={statusOptions}
+          onSaveOptions={saveStatusOptions}
+          onChange={handleStatusChange}
+          disabled={c.locked}
+          className="w-fit min-w-[150px] max-w-full text-[15px]"
+        />,
+      );
+    }
+
+    // Columns the organizer added
+    if (c.kind === "notes" || c.kind === "dropdown") {
+      const value = columnValues[c.id]?.[app.id] ?? "";
+      const disabled = c.locked || viewOnly;
+      return section(
+        c.kind === "notes" ? (
+          <textarea
+            value={value}
+            disabled={disabled}
+            onChange={(e) => editColumnValue(c.id, e.target.value)}
+            placeholder="—"
+            aria-label={label}
+            rows={1}
+            className={`${boxClass} [&>option]:text-[#262626] ${value ? "" : "!text-[#A5A5A5]"}`}
+          />
+        ) : (
+          <CustomStatusSelect
+            formId={formId}
+            optionsId={c.optionsId ?? c.id}
+            presets={c.options}
+            value={value}
+            onChange={(v) => editColumnValue(c.id, v)}
+            disabled={disabled}
+            ariaLabel={label}
+            className="w-fit min-w-[150px] max-w-full text-[15px]"
+          />
+        ),
+      );
+    }
+
+    // Questions and profile columns; same storage key as the table
+    const isBuiltin = c.kind === "builtin";
+    const overrideKey = isBuiltin ? `@${c.builtinKey}` : (c.fieldKey as string);
+    const original = isBuiltin
+      ? builtinValue(app, c.builtinKey as string, fields ?? [])
+      : app.answers?.[c.fieldKey as string];
+    const text = answerText(answerOverrides, app.id, overrideKey, original);
+    const href = text ? linkHref(text) : null;
+    const pad = href ? "pr-[44px]" : "pr-[15px]";
+
+    return section(
+      <div className="group/link relative">
+        {!c.locked && !viewOnly ? (
+          <textarea
+            value={text}
+            onChange={(e) => editAnswer(app.id, overrideKey, e.target.value)}
+            placeholder="—"
+            aria-label={label}
+            rows={1}
+            className={`block min-h-[41px] w-full resize-none [overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] text-[#262626] outline-none [field-sizing:content] placeholder:text-[#A5A5A5] focus:bg-[#F2F2F2] ${pad}`}
+          />
+        ) : (
+          <div
+            className={`[overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] ${pad}`}
+          >
+            {href ? (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all text-[#262626] underline-offset-2 group-hover/link:underline"
+              >
+                {text}
+              </a>
+            ) : (
+              <span className={text ? "text-[#262626]" : "text-[#A5A5A5]"}>{text || "—"}</span>
+            )}
+          </div>
+        )}
+        {href && <OpenLinkButton href={href} position="right-[7px] top-[7px]" />}
+      </div>,
+    );
+  };
+
+  // Tag usage / other forms sit after Notes and Status while those come first
+  const firstOther = columns.findIndex(
+    (c) => c.builtinKey !== "notes" && c.builtinKey !== "status",
+  );
+  const split = firstOther === -1 ? columns.length : firstOther;
 
   return (
     <>
@@ -983,126 +1294,27 @@ function ApplicationFeedItem({
         )}
 
         <div className="mt-[40px] flex flex-col gap-[35px]">
-          <DetailSection label="Notes">
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              onBlur={handleNotesBlur}
-              aria-label="Notes"
-              rows={2}
-              className="w-full resize-none rounded-[15px] bg-[#F7F7F7] px-[20px] py-[12px] text-[15px] leading-[1.4] text-[#262626] outline-none placeholder:text-[#D3D3D3] focus:bg-[#F2F2F2]"
-            />
-          </DetailSection>
-
-          <DetailSection label="Status">
-            <StatusSelect
-              value={status}
-              options={statusOptions}
-              onSaveOptions={saveStatusOptions}
-              onChange={handleStatusChange}
-              className="w-fit min-w-[150px] max-w-full text-[15px]"
-            />
-          </DetailSection>
+          {columns.slice(0, split).map(renderColumn)}
 
           {app.tagUsage && app.tagUsage.length > 0 && (
-            <DetailSection label="Tag usage in form">
-              <div className="flex flex-col items-start gap-[10px]">
-                {app.tagUsage.map(({ tag, percentage }) => (
-                  <div key={tag} className="flex flex-wrap items-center gap-[8px] text-[15px] leading-none">
-                    <span className="flex h-[25px] items-center rounded-full border border-[#A5A5A5] px-[20px]">
-                      {tag}
-                    </span>
-                    <span>{percentage}%</span>
-                  </div>
-                ))}
-              </div>
+            <DetailSection
+              label="Tag usage in form"
+              info="The percentage of applicants in this form who also use this tag."
+            >
+              <TagUsageList tags={app.tagUsage} />
             </DetailSection>
           )}
 
           {otherApplications.length > 0 && (
-            <DetailSection label="Applicant found in other forms">
-              <div className="flex flex-col gap-[8px]">
-                {otherApplications.map((a) => (
-                  <div key={a.id} className="flex min-w-0 items-center gap-[12px]">
-                    <span className="min-w-0 truncate text-[15px] leading-[1.4]">
-                      {a.formTitle ?? "Untitled Form"}
-                    </span>
-                    <span
-                      className={`shrink-0 rounded-full border px-[20px] text-[13px] leading-[20px] ${OTHER_STATUS_STYLES[a.status] ?? OTHER_STATUS_STYLES.pending
-                        }`}
-                    >
-                      {OTHER_STATUS_LABELS[a.status] ?? a.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
+            <DetailSection
+              label="Applicant found in other forms"
+              info="Other forms this applicant has applied to, most recent first, with their status in each."
+            >
+              <OtherApplicationsList applications={otherApplications} />
             </DetailSection>
           )}
 
-          {questionFields.map((f) => {
-            const label = stripHtml(f.label) || "Question";
-            // First/Last/Email/etc. live in built-in table columns
-            const builtinKey = builtinByField.get(f.field_key);
-            const target: ColumnTarget = builtinKey
-              ? { kind: "builtin", key: builtinKey }
-              : { kind: "field", key: f.field_key };
-            const locked = builtinKey
-              ? columnLocks.builtin.has(builtinKey)
-              : columnLocks.field.has(f.field_key);
-            // Same storage key as the table, so edits show in both places
-            const overrideKey = builtinKey ? `@${builtinKey}` : f.field_key;
-
-            const text = answerText(answerOverrides, app.id, overrideKey, answers[f.field_key]);
-            const href = text ? linkHref(text) : null;
-            const editable = !viewOnly && (builtinKey ? !locked : editableKeys.has(f.field_key));
-
-            return (
-              <DetailSection
-                key={f.id}
-                label={label}
-                accessory={
-                  locked ? (
-                    <LockedColumnBadge onUnlock={viewOnly ? undefined : () => unlockColumn(target)} />
-                  ) : null
-                }
-              >
-                {/* group/link: hovering the answer shows the open-in-new-tab button */}
-                <div className="group/link relative">
-                  {editable ? (
-                    <textarea
-                      value={text}
-                      onChange={(e) => editAnswer(app.id, overrideKey, e.target.value)}
-                      placeholder="—"
-                      aria-label={label}
-                      rows={1}
-                      className={`block min-h-[41px] w-full resize-none [overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] text-[#262626] outline-none [field-sizing:content] placeholder:text-[#A5A5A5] focus:bg-[#F2F2F2] ${href ? "pr-[44px]" : "pr-[15px]"
-                        }`}
-                    />
-                  ) : (
-                    <div
-                      className={`[overflow-wrap:anywhere] rounded-[15px] bg-[#F7F7F7] py-[10px] pl-[15px] text-[15px] leading-[1.4] ${href ? "pr-[44px]" : "pr-[15px]"
-                        }`}
-                    >
-                      {href ? (
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="break-all text-[#262626] underline-offset-2 group-hover/link:underline"
-                        >
-                          {text}
-                        </a>
-                      ) : (
-                        <span className={text ? "text-[#262626]" : "text-[#A5A5A5]"}>{text || "—"}</span>
-                      )}
-                    </div>
-                  )}
-
-                  {href && <OpenLinkButton href={href} position="right-[7px] top-[7px]" />}
-                </div>
-              </DetailSection>
-            );
-          })}
+          {columns.slice(split).map(renderColumn)}
         </div>
       </div>
     </>
