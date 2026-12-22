@@ -13,7 +13,7 @@ import { ArrowLeft, ChevronDown, ChevronUp, Search } from "lucide-react";
 type ProtoApp = { name: string; avatar: string; portfolio: string };
 
 const APPS: ProtoApp[] = [
-    { name: "SayOranArts", avatar: "/images/avatar-1.png", portfolio: "/images/sayoran_home.png" },
+    { name: "Say0ran Arts", avatar: "/images/avatar-1.png", portfolio: "/images/sayoran_home.png" },
     { name: "Califlair", avatar: "/images/avatar-2.jpeg", portfolio: "/images/califlair_home.png" },
     { name: "LINVANIIN", avatar: "/images/avatar-3.png", portfolio: "/images/linvaniin_home.png" },
     { name: "Penelopeloveprints", avatar: "/images/avatar-4.png", portfolio: "/images/penelope_home.png" },

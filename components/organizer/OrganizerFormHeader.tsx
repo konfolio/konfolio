@@ -12,6 +12,9 @@ export type ViewModeControls = {
   onChange: (viewOnly: boolean) => void;
 };
 
+/** Where the back arrow goes from the applications list */
+const MY_FORMS_PATH = "/my-forms";
+
 type FormMeta = {
   id: string;
   title?: string | null;
@@ -62,7 +65,7 @@ const selectClass =
   "h-8 w-full cursor-pointer appearance-none rounded-lg border border-zinc-200 bg-white pl-2 pr-7 text-sm text-zinc-600 outline-none";
 const selectArrowClass =
   "pointer-events-none absolute right-[10px] top-1/2 -translate-y-1/2";
-  /** Shared look for the header's round icon buttons */
+/** Shared look for the header's round icon buttons */
 const iconButtonClass =
   "flex h-[36px] w-[36px] items-center justify-center rounded-full text-[#A5A5A5] transition-colors hover:bg-black/5 hover:text-[#262626] disabled:text-[#D3D3D3] disabled:hover:bg-transparent";
 /** Active state: white fill, dark icon (open filter, selected mode) */
@@ -252,15 +255,26 @@ export default function OrganizerFormHeader({
     <div className="relative z-10 shrink-0 pb-[15px] pt-[10px] font-inter text-[#262626]">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex w-full min-w-0 flex-wrap items-center gap-x-[16px] gap-y-[8px] self-end lg:w-auto lg:flex-1 lg:flex-nowrap">
-          <button
-            type="button"
-            className="shrink-0 hover:opacity-70"
-            aria-label={portfolio ? "Back to applications list" : "Back"}
-            title={portfolio ? "Back to applications list" : undefined}
-            onClick={portfolio?.onBack ?? (() => window.history.back())}
-          >
-            <ArrowLeft size={24} strokeWidth={1.5} />
-          </button>
+          {portfolio ? (
+            <button
+              type="button"
+              className="shrink-0 hover:opacity-70"
+              aria-label="Back to applications list"
+              title="Back to applications list"
+              onClick={portfolio.onBack}
+            >
+              <ArrowLeft size={24} strokeWidth={1.5} />
+            </button>
+          ) : (
+            <Link
+              href={MY_FORMS_PATH}
+              className="shrink-0 hover:opacity-70"
+              aria-label="Back to my forms"
+              title="Back to my forms"
+            >
+              <ArrowLeft size={24} strokeWidth={1.5} />
+            </Link>
+          )}
 
           {/* Title (truncates first when space runs out) */}
           <div className="flex min-w-0 flex-1 items-center gap-[16px] text-[18px] leading-[1.4] lg:flex-initial">
@@ -597,11 +611,10 @@ export default function OrganizerFormHeader({
                     aria-label={label}
                     title={label}
                     onClick={() => viewMode.onChange(value)}
-                    className={`flex h-[30px] w-[36px] items-center justify-center rounded-full transition-colors ${
-                      selected
-                        ? "bg-white text-[#262626] shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
-                        : "text-[#A5A5A5] hover:text-[#262626]"
-                    }`}
+                    className={`flex h-[30px] w-[36px] items-center justify-center rounded-full transition-colors ${selected
+                      ? "bg-white text-[#262626] shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
+                      : "text-[#A5A5A5] hover:text-[#262626]"
+                      }`}
                   >
                     <Icon size={18} strokeWidth={1.5} />
                   </button>

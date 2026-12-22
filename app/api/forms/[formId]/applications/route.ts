@@ -303,6 +303,7 @@ export async function GET(
     required: f.required,
     options: f.options ?? [],
     sort_order: f.sortOrder ?? 0,
+    page: f.page ?? 1,
   }));
 
   return NextResponse.json({

@@ -54,21 +54,50 @@ export const DEFAULT_STATUS_OPTIONS: StatusOption[] = [
 const NEW_LABEL_COLOR = GREY.tint;
 const SYNC_EVENT = "konfolio-status-options";
 
-/** Per-form status labels, kept in sync across every StatusSelect on the page */
-export function useStatusOptions(formId: string) {
-  const storageKey = `konfolio_status_options_${formId}`;
-  const [options, setOptions] = useState<StatusOption[]>(DEFAULT_STATUS_OPTIONS);
+/** Starting labels for an added Status column (older dropdown columns keep their own options) */
+export function customStatusPresets(options?: string[]): StatusOption[] {
+  const color = tintOf("grey");
+  if (options?.length) {
+    // The old default "Option 1" now reads "Status 1"; the key stays, so picked values still match
+    return options.map((o) => ({ key: o, label: o.replace(/^Option (\d+)$/, "Status $1"), color }));
+  }
+  return [
+    { key: "status_1", label: "Status 1", color },
+    { key: "status_2", label: "Status 2", color },
+  ];
+}
+
+/** What a cell shows before anything is picked: the first preset, even if labels are reordered */
+export function defaultStatusKey(options: StatusOption[], presets: StatusOption[]): string {
+  return (options.find((o) => o.key === presets[0]?.key) ?? options[0])?.key ?? "";
+}
+
+const optionsStorageKey = (id: string) => `konfolio_status_options_${id}`;
+
+/** Saved labels for a form or added column */
+export function readStatusOptions(
+  id: string,
+  defaults: StatusOption[] = DEFAULT_STATUS_OPTIONS,
+): StatusOption[] {
+  try {
+    const raw = localStorage.getItem(optionsStorageKey(id));
+    return raw ? JSON.parse(raw) : defaults;
+  } catch {
+    return defaults;
+  }
+}
+
+/** Status labels, kept in sync across every StatusSelect on the page; `defaults` must be a stable reference */
+export function useStatusOptions(formId: string, defaults: StatusOption[] = DEFAULT_STATUS_OPTIONS) {
+  const storageKey = optionsStorageKey(formId);
+  const [options, setOptions] = useState<StatusOption[]>(defaults);
 
   useEffect(() => {
     const load = () => {
-      try {
-        const raw = localStorage.getItem(storageKey);
-        const saved: StatusOption[] = raw ? JSON.parse(raw) : DEFAULT_STATUS_OPTIONS;
-        // Older saved colors (from before the palette) snap to the nearest palette color
-        setOptions(saved.map((o) => ({ ...o, color: nearestColor(o.color).tint })));
-      } catch {
-        setOptions(DEFAULT_STATUS_OPTIONS);
-      }
+      // Older saved colors (from before the palette) snap to the nearest palette color
+      setOptions(
+        readStatusOptions(formId, defaults).map((o) => ({ ...o, color: nearestColor(o.color).tint })),
+      );
     };
     // localStorage only exists after mount
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -78,7 +107,7 @@ export function useStatusOptions(formId: string) {
     };
     window.addEventListener(SYNC_EVENT, onSync);
     return () => window.removeEventListener(SYNC_EVENT, onSync);
-  }, [storageKey]);
+  }, [storageKey, formId, defaults]);
 
   const save = useCallback(
     (next: StatusOption[]) => {
@@ -308,9 +337,8 @@ export default function StatusSelect({
                               role="option"
                               aria-selected={selected}
                               onClick={() => setDraftColor(o.key, c.tint)}
-                              className={`flex h-[32px] w-full items-center gap-[10px] rounded-[8px] px-[10px] text-left text-[#262626] hover:bg-[#F7F7F7] ${
-                                selected ? "bg-[#F7F7F7]" : ""
-                              }`}
+                              className={`flex h-[32px] w-full items-center gap-[10px] rounded-[8px] px-[10px] text-left text-[#262626] hover:bg-[#F7F7F7] ${selected ? "bg-[#F7F7F7]" : ""
+                                }`}
                             >
                               <span
                                 className="h-3 w-3 shrink-0 rounded-full border"

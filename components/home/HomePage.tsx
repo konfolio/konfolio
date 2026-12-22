@@ -201,8 +201,12 @@ const FAQS: FaqItem[] = [
         a: "A konfolio is a single-page portfolio including your basic information, works, products, and experiences. It's a portfolio in the form of a resume.",
     },
     {
-        q: "Why are there only 2 portfolio templates?",
+        q: "Why are there only 2 konfolio templates?",
         a: "We limit template variations to allow easily scannable portfolios. We are planning to allow template variations in the future updates, so stay tuned!",
+    },
+    {
+        q: "Will konfolio edits carry over after submitting a form?",
+        a: "No, konfolios are snapshotted when applicant submits to your form, so edits made to konfolios will not carry over after submitting.",
     },
     {
         q: "Who are the featured artists?",
@@ -834,7 +838,7 @@ function FinalCta() {
                 <div className="cta-panel" data-reveal="scale">
                     <div className="cta-copy">
                         <h2>
-                            Ready to start on<br/><em>your next alley?</em>
+                            Ready to start on<br /><em>your next alley?</em>
                         </h2>
                         <p>
                             Each applicant&apos;s work into a single page like a resume, so
