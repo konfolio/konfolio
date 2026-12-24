@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 
-import DeleteIcon from "@/components/icons/DeleteIcon"
 import useClickOutside from "@/components/hooks/useClickOutside"
 import CreateKonfolioCard from "@/components/my-portfolios/CreateKonfolioCard"
 
@@ -121,9 +120,6 @@ export default function CreateKonfolioPopover({
 
   const BASE_W = 1254
   const BASE_H = 766
-
-  // header h-[18px] + gap-[41px]
-  const WHITE_CARD_TOP = 59
 
   useLayoutEffect(() => {
     if (!open) return
@@ -244,7 +240,7 @@ export default function CreateKonfolioPopover({
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto px-4 py-6">
       <div className="absolute inset-0 bg-black/25" />
-  
+
       <div
         ref={panelRef}
         className="relative"
@@ -253,25 +249,6 @@ export default function CreateKonfolioPopover({
           transformOrigin: "center",
         }}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="
-            absolute
-            right-[18px]
-            z-[210]
-            flex items-center justify-center
-            hover:opacity-70
-            active:opacity-50
-            transition-opacity
-          "
-          style={{
-            top: WHITE_CARD_TOP + 18,
-          }}
-        >
-          <DeleteIcon className="w-[20px] h-[20px]" />
-        </button>
 
         <CreateKonfolioCard
           title=""
@@ -279,6 +256,7 @@ export default function CreateKonfolioPopover({
           disabled={disabled || isCreating}
           primaryLoadingLabel={primaryLoadingLabel}
           onPickTemplate={(t) => void handlePickTemplate(t as TemplateType)}
+          onClose={onClose}
         />
 
         {errorMsg ? (

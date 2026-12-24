@@ -210,10 +210,10 @@ export default function LinkPicker({
               type="button"
               aria-label={`Edit ${opt.label} link`}
               className={`
-                w-[22px] h-[22px]
+                w-[24px] h-[24px]
                 flex items-center justify-center
                 transition-colors
-                [&_path]:fill-current [&_path]:stroke-current
+                [&_path]:fill-current [&_path]:stroke-none
                 ${isActive ? activeIconClass : selectedIconClass}
               `}
               onClick={(e) => {
@@ -225,7 +225,7 @@ export default function LinkPicker({
             >
               <opt.Icon
                 className={`
-                  w-[22px] h-[22px] cursor-pointer
+                  w-[22px] h-[22px] scale-[1.2] cursor-pointer
                   ${isActive ? activeIconClass : selectedIconClass}
                 `}
               />
@@ -261,16 +261,17 @@ export default function LinkPicker({
       })}
 
       {/* Add link button (hide at max) */}
-      {!atMax ? (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            setActiveInputKey(null)
-            setLinksOpen((v) => !v)
-          }}
-          className={`
+      {
+        !atMax ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setActiveInputKey(null)
+              setLinksOpen((v) => !v)
+            }}
+            className={`
             w-[18px] h-[18px]
             flex items-center justify-center
             cursor-pointer
@@ -280,16 +281,18 @@ export default function LinkPicker({
             [&_path]:!fill-none
             [&_path]:!stroke-current
           `}
-          aria-label="Add link"
-        >
-          <LinkIcon className="w-[18px] h-[18px] text-[#A5A5A5]" />
-        </button>
-      ) : null}
+            aria-label="Add link"
+          >
+            <LinkIcon className="w-[18px] h-[18px] text-[#A5A5A5]" />
+          </button>
+        ) : null
+      }
 
       {/* Dropdown (ALL options stay visible; selected ones disabled) */}
-      {linksOpen ? (
-        <div
-          className="
+      {
+        linksOpen ? (
+          <div
+            className="
             absolute left-1/2 -translate-x-1/2 top-[30px]
             w-[294px] h-[290px]
             bg-white
@@ -299,27 +302,27 @@ export default function LinkPicker({
             flex flex-col gap-[10px]
             z-[60]
           "
-        >
-          <div className="absolute left-1/2 -translate-x-1/2 top-[-6px] z-[80] pointer-events-none">
-            <PopoverArrow className="w-[27px] h-[8px] block" />
-          </div>
+          >
+            <div className="absolute left-1/2 -translate-x-1/2 top-[-6px] z-[80] pointer-events-none">
+              <PopoverArrow className="w-[27px] h-[8px] block" />
+            </div>
 
-          {linkOptions.map((opt) => {
-            const alreadySelected = state.activeKeys.includes(opt.key)
-            const disabled = alreadySelected || atMax
+            {linkOptions.map((opt) => {
+              const alreadySelected = state.activeKeys.includes(opt.key)
+              const disabled = alreadySelected || atMax
 
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  if (disabled) return
-                  addKey(opt.key)
-                  onAddLinkClick?.()
-                }}
-                className={`
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (disabled) return
+                    addKey(opt.key)
+                    onAddLinkClick?.()
+                  }}
+                  className={`
                   w-[274px] h-[30px]
                   flex items-center justify-between
                   px-[10px]
@@ -327,41 +330,44 @@ export default function LinkPicker({
                   text-left
                   ${disabled ? "cursor-not-allowed" : "hover:bg-[#F7F7F7]"}
                 `}
-                aria-disabled={disabled}
-              >
-                <span
-                  className={`
+                  aria-disabled={disabled}
+                >
+                  <span
+                    className={`
                     font-inter font-normal text-[14px] leading-[140%]
                     ${disabled ? "text-[#A5A5A5]" : "text-[#262626]"}
                   `}
-                >
-                  {opt.label}
-                </span>
+                  >
+                    {opt.label}
+                  </span>
 
-                <span className="font-inter font-normal text-[14px] leading-[140%] text-[#A5A5A5]">
-                  {opt.rightText ?? ""}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      ) : null}
+                  <span className="font-inter font-normal text-[14px] leading-[140%] text-[#A5A5A5]">
+                    {opt.rightText ?? ""}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        ) : null
+      }
 
       {/* Link input popover */}
-      {activeInputKey ? (
-        <div className="absolute left-1/2 -translate-x-1/2 top-[30px] z-[90] overflow-visible">
-          <LinkInput
-            mediaKey={activeInputKey}
-            value={state.linksByKey[activeInputKey]}
-            onChange={(val) => setLinkValue(activeInputKey, val)}
-            placeholder="https://"
-            autoFocus
-            ariaLabel={`${activeInputKey} link`}
-            ValidIcon={<CheckIcon className="w-[16px] h-[16px] [&_path]:stroke-[#00CF07]" />}
-            InvalidIcon={<ErrorIcon className="w-[16px] h-[16px]" />}
-          />
-        </div>
-      ) : null}
-    </div>
+      {
+        activeInputKey ? (
+          <div className="absolute left-1/2 -translate-x-1/2 top-[30px] z-[90] overflow-visible">
+            <LinkInput
+              mediaKey={activeInputKey}
+              value={state.linksByKey[activeInputKey]}
+              onChange={(val) => setLinkValue(activeInputKey, val)}
+              placeholder="https://"
+              autoFocus
+              ariaLabel={`${activeInputKey} link`}
+              ValidIcon={<CheckIcon className="w-[16px] h-[16px] [&_path]:stroke-[#00CF07]" />}
+              InvalidIcon={<ErrorIcon className="w-[16px] h-[16px]" />}
+            />
+          </div>
+        ) : null
+      }
+    </div >
   )
 }

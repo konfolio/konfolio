@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --background: #F7F7F7;
@@ -13,11 +14,14 @@
   --font-logo: var(--font-inknut);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* The site is light-only; stop browsers and embedded widgets from switching to dark */
+:root {
+  color-scheme: light only;
+}
+
+/* Belt-and-braces for Google's autocomplete widget */
+gmp-place-autocomplete {
+  color-scheme: light;
 }
 
 body {

@@ -90,7 +90,16 @@ type Props = {
   }) => void
 }
 
-const PUBLISHED_TAG_SIZE = "!px-[20px] !border-[0.5px] [&_span]:!text-[14px] [&_span]:!leading-[150%]"
+// Makes the editor's MerchTagPicker tags match the published tags
+const merchTagSizeClass = [
+  "[&>div]:!gap-[10px]",
+  "[&_.group]:!h-[24px]",
+  "[&_.group>div]:!flex",
+  "[&_.group>div]:!px-[20px]",
+  "[&_.group>div]:!border-[0.5px]",
+  "[&_span]:!text-[14px]",
+  "[&_span]:!leading-[150%]",
+].join(" ")
 
 type OpenPicker = "banner" | "background" | null
 
@@ -417,8 +426,8 @@ export default function EditSquareProfileSidebar({
     : "[&_path]:stroke-[#262626]"
   const primaryTextColor = bannerIsDark ? "#FFFFFF" : "#262626"
   const primarySocialIconClass = bannerIsDark
-    ? "[&_svg]:text-white [&_path]:!stroke-white [&_path]:!fill-white [&_circle]:!stroke-white [&_circle]:!fill-white"
-    : "[&_svg]:text-[#262626] [&_path]:!stroke-[#262626] [&_path]:!fill-[#262626] [&_circle]:!stroke-[#262626] [&_circle]:!fill-[#262626]"
+    ? "[&_svg]:text-white [&_path]:!fill-white [&_path]:!stroke-none [&_circle]:!fill-white"
+    : "[&_svg]:text-[#262626] [&_path]:!fill-[#262626] [&_path]:!stroke-none [&_circle]:!fill-[#262626]"
 
   /* ============================== MOBILE ============================== */
   if (mobileCollapsed) {
@@ -571,12 +580,12 @@ export default function EditSquareProfileSidebar({
               {editable ? (
                 <MerchTagPicker
                   maxTags={8}
+                  maxRows={4}
                   onMerchClick={onMerchClick}
                   value={merchTags}
                   onChange={onChangeMerchTags}
                   layout="inlineLeft"
                   isDarkBanner={bannerIsDark}
-                  tagClassName={PUBLISHED_TAG_SIZE}
                 />
               ) : (
                 <div className="flex w-full flex-wrap justify-center gap-[7px]">
@@ -959,13 +968,13 @@ export default function EditSquareProfileSidebar({
           </div>
         </div>
 
-        <div className="w-full max-w-[276px] flex items-center justify-center [&>div]:!gap-[10px]">
+        <div className="w-full max-w-[276px] flex items-center justify-center">
           {editable ? (
             showAddLink ? (
               <LinkPicker onAddLinkClick={onAddLinkClick} value={linksValue} onChange={onChangeLinks} bannerIsDark={bannerIsDark} />
             ) : null
           ) : (
-            <div className="flex items-center justify-center gap-[10px]">
+            <div className="flex items-center justify-center gap-[15px]">
               {activeLinks.map((l) => (
                 <a
                   key={l.key}
@@ -994,14 +1003,14 @@ export default function EditSquareProfileSidebar({
 
         {editable ? (
           showMerchTag ? (
-            <div className="relative z-[20] w-[276px] flex justify-center">
+            <div className={`relative z-[20] w-[276px] flex justify-center has-[[data-merch-dropdown]]:z-[40] ${merchTagSizeClass}`}>
               <MerchTagPicker
                 maxTags={8}
+                maxRows={4}
                 onMerchClick={onMerchClick}
                 value={merchTags}
                 onChange={onChangeMerchTags}
                 isDarkBanner={bannerIsDark}
-                tagClassName={PUBLISHED_TAG_SIZE}
               />
             </div>
           ) : null

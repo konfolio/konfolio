@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { supabase } from "@/lib/supabase/browser";
 import Image from "next/image";
 
@@ -44,7 +44,7 @@ function NavItem({
           flex items-center justify-center
           text-[16px]
           leading-[15px]
-          text-[#262626]
+          text-[var(--nav-fg)]
           whitespace-nowrap
           ${active ? "font-semibold" : "font-normal hover:font-semibold"}
         `}
@@ -56,7 +56,7 @@ function NavItem({
         className={`
           ${widthClass}
           h-0
-          border-t border-[#262626]
+          border-t border-[var(--nav-fg)]
           self-stretch
           ${active ? "opacity-100" : "opacity-0"}
         `}
@@ -78,7 +78,7 @@ function SupportLink() {
           flex items-center justify-center
           text-[16px]
           leading-[19px]
-          text-[#262626]
+          text-[var(--nav-fg)]
           whitespace-nowrap
           font-normal hover:font-semibold
         "
@@ -86,7 +86,7 @@ function SupportLink() {
         Support
       </span>
 
-      <span className="w-[65px] h-0 border-t border-[#262626] self-stretch opacity-0" />
+      <span className="w-[65px] h-0 border-t border-[var(--nav-fg)] self-stretch opacity-0" />
     </a>
   );
 }
@@ -104,7 +104,7 @@ function isVendorRole(roleRaw: string | null | undefined) {
 const supportEmail =
   "mailto:konfolios@gmail.com?subject=Konfolio%20Support%20Request&body=Hi%20Konfolio%2C%0A%0AI%20need%20help%20with%3A%0A"
 
-export default function Navbar() {
+export default function Navbar({ tone = "light" }: { tone?: "light" | "dark" }) {
   const pathnameRaw = usePathname() || "";
   const pathname = normalizePath(pathnameRaw);
   const isUpgradeActive = pathname === "/upgrade";
@@ -216,7 +216,11 @@ export default function Navbar() {
   const showSignedOutUI = signedIn === false;
 
   return (
-    <nav className="w-full h-[61px] bg-white">
+    <nav
+      className={`w-full h-[61px] transition-colors duration-300 ${tone === "dark" ? "bg-[#0b0b0d]/70 backdrop-blur-md" : "bg-white"
+        }`}
+      style={{ "--nav-fg": tone === "dark" ? "#f4f4f6" : "#262626" } as CSSProperties}
+    >
       <div className="h-full px-[25px] sm:px-10 lg:px-[150px] pt-[16px] pb-[10px] flex items-center">
         <div className="w-full max-w-[1212px] h-[36px] mx-auto flex items-center justify-between">
           {/* LEFT GROUP */}
@@ -228,6 +232,8 @@ export default function Navbar() {
                 width={32}
                 height={32}
                 priority
+                className={`transition-[filter] duration-300 ${tone === "dark" ? "brightness-0 invert-[0.969]" : ""
+                  }`}
               />
             </Link>
 
@@ -295,11 +301,11 @@ export default function Navbar() {
                         height={32}
                       />
                     ) : (
-                      <span className="text-[12px] font-inter text-[#262626]">{initials}</span>
+                      <span className="text-[12px] font-inter text-[var(--nav-fg)]">{initials}</span>
                     )}
                   </span>
 
-                  <span className="font-inter font-normal text-[16px] leading-[140%] text-[#262626] text-right whitespace-nowrap">
+                  <span className="font-inter font-normal text-[16px] leading-[140%] text-[var(--nav-fg)] text-right whitespace-nowrap">
                     {displayName || "Account"}
                   </span>
                 </Link>
@@ -313,7 +319,7 @@ export default function Navbar() {
                   items-center justify-center
                   text-[16px] leading-[140%]
                   font-normal text-center
-                  text-[#262626]
+                  text-[var(--nav-fg)]
                   whitespace-nowrap
                   transition-all duration-100 ease-out
                   hover:font-semibold
@@ -335,7 +341,7 @@ export default function Navbar() {
                 items-center justify-center
                 text-[16px] leading-[140%]
                 font-normal text-center
-                text-[#262626]
+                text-[var(--nav-fg)]
                 whitespace-nowrap
                 transition-all duration-100 ease-out
                 hover:font-semibold

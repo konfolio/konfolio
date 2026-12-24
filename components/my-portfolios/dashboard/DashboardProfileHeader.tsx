@@ -239,7 +239,7 @@ export default function DashboardProfileHeader({
                   onClick={() => setProfilePopoverOpen(true)}
                   className="mt-[15px] inline-flex items-center gap-[4px] h-[16px] rounded-full hover:opacity-80 active:opacity-70 cursor-pointer"
                 >
-                  <PencilIcon className="w-[16px] h-[16px]" />
+                  <PencilIcon className="w-[16px] h-[16px] text-[#262626]" />
                   <span className="text-[12px] leading-[130%] font-normal text-[#262626]">
                     Edit Profile
                   </span>

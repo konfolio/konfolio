@@ -112,7 +112,7 @@ export default function PortfolioNameCard({
             transition-opacity
           "
         >
-          <DeleteIcon className="w-[20px] h-[20px]" />
+          <DeleteIcon className="w-[20px] h-[20px] text-[#A5A5A5] [&_path]:stroke-[#A5A5A5]" />
         </button>
 
         <div className="w-[656px] h-[15px] flex items-center justify-center">

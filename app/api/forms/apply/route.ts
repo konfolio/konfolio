@@ -15,6 +15,54 @@ function createAdminClient() {
   return createClient(url, serviceRoleKey);
 }
 
+/**
+ * Saves a copy of the applicant's published portfolio onto the application,
+ * so later edits to the portfolio don't change what organizers review.
+ * Never blocks the submission: if it fails, the application shows the live portfolio.
+ */
+async function saveKonfolioSnapshot(
+  supabase: ReturnType<typeof createAdminClient>,
+  applicationId: string,
+) {
+  try {
+    const { data: app } = await supabase
+      .from("alley_applications")
+      .select("konfolio_id")
+      .eq("id", applicationId)
+      .maybeSingle();
+
+    const konfolioId = app?.konfolio_id;
+    if (!konfolioId) return;
+
+    const { data: k } = await supabase
+      .from("konfolios")
+      .select("id, template, content, thumbnail_url, portfolio_slug, published_at")
+      .eq("id", konfolioId)
+      .maybeSingle();
+
+    if (!k) return;
+
+    const { error } = await supabase
+      .from("alley_applications")
+      .update({
+        konfolio_snapshot: {
+          id: k.id,
+          template: k.template,
+          content: k.content,
+          thumbnail_url: k.thumbnail_url,
+          portfolio_slug: k.portfolio_slug,
+          published_at: k.published_at,
+          captured_at: new Date().toISOString(),
+        },
+      })
+      .eq("id", applicationId);
+
+    if (error) console.error("[apply] snapshot save failed:", error.message);
+  } catch (e) {
+    console.error("[apply] snapshot save failed:", e);
+  }
+}
+
 type SubmissionResult = {
   ok: boolean;
   code:
@@ -117,6 +165,9 @@ export async function POST(req: Request) {
 
     switch (result.code) {
       case "submitted":
+        if (result.applicationId) {
+          await saveKonfolioSnapshot(supabase, result.applicationId);
+        }
         return NextResponse.json({
           success: true,
           applicationId: result.applicationId,

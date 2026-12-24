@@ -7,6 +7,7 @@ import path from "path"
 
 export const runtime = "nodejs"
 export const maxDuration = 60
+const THUMB_RATIO = 1.55
 
 const THUMBNAIL_TARGET_SELECTOR = '[data-thumbnail-target="konfolio-grid"]'
 
@@ -271,9 +272,37 @@ export async function POST(
         throw new Error("Thumbnail target not found after waitForSelector")
       }
 
-      png = await thumbnailTarget.screenshot({
-        type: "png",
-      })
+      await page.evaluate(() => window.scrollTo(0, 0))
+
+      const box = await thumbnailTarget.boundingBox()
+      if (!box) throw new Error("Thumbnail target has no size")
+
+      const wantWidth = Math.round(box.height * THUMB_RATIO)
+
+      if (k.template === "square" && wantWidth > box.width) {
+        // Square layouts are taller than the card: widen the capture (centered)
+        // so the page background fills the sides instead of the card cropping it
+        const pageWidth = await page.evaluate(
+          () => document.documentElement.scrollWidth
+        )
+        const width = Math.min(pageWidth, wantWidth)
+        const x = Math.max(
+          0,
+          Math.min(box.x + box.width / 2 - width / 2, pageWidth - width)
+        )
+
+        png = await page.screenshot({
+          type: "png",
+          clip: { x, y: box.y, width, height: box.height },
+        })
+
+        console.log("[THUMBNAIL] Square thumbnail widened to card ratio:", {
+          width,
+          height: box.height,
+        })
+      } else {
+        png = await thumbnailTarget.screenshot({ type: "png" })
+      }
 
       console.log("[THUMBNAIL] Screenshot captured from Konfolio image grid")
     } catch (screenshotErr: any) {

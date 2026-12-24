@@ -1,15 +1,17 @@
 // components/my-portfolios/portrait/EditPortraitImageGrid.tsx
 "use client"
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import RecommendedIcon from "@/components/my-portfolios/RecommendedIcon"
 import SlidersIcon from "@/components/icons/SlidersIcon"
 import PencilIcon from "@/components/icons/PencilIcon"
 import { X } from "lucide-react"
 import EditImagePopover, { type ImageEdits } from "@/components/my-portfolios/EditImagePopover"
-import { PortfolioImageLinkEditor, PortfolioImageText } from "@/components/my-portfolios/PortfolioImageControls"
+import { cleanImageText, PortfolioImageLinkEditor, PortfolioImageText } from "@/components/my-portfolios/PortfolioImageControls"
 import { normalizePortfolioImageUrl } from "@/lib/portfolioImageLinks"
 import ReframedImage from "@/components/my-portfolios/ReframedImage"
+import { WhiteBalanceFilter } from "@/lib/whiteBalance"
+
 
 type Cell = {
   id: string
@@ -54,14 +56,14 @@ const DEFAULT_EDITS: ImageEdits = {
   temperature: 50,
 }
 
-// Laptop sizing (851px+): 4 columns × 2 rows of 274×345 cards with 15px gaps
+// Laptop sizing (851px+): 4 columns × 2 rows of 274×345 cards with 10px gaps
 const FIT_QUERY = "(min-width: 851px)"
 const CARD_RATIO = (4 * 274) / (2 * 345) // grid width per px of grid height
-const ROW_GAP = 15
-const COL_GAPS = 45
+const ROW_GAP = 12
+const COL_GAPS = 36 // 3 gaps between 4 columns
 const MAX_GRID_W = 1182
 const MIN_GRID_W = 600
-const MAX_CARD_STRETCH = 1.5 // tallest card shape (height ÷ width) when filling extra height
+const MAX_CARD_STRETCH = 1.5
 
 function makeDefaultCells(): Cell[] {
   return Array.from({ length: 8 }).map((_, i) => ({
@@ -77,24 +79,20 @@ function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n))
 }
 
-function editsToImgStyle(edits?: ImageEdits): React.CSSProperties {
+function editsToImgStyle(edits: ImageEdits | undefined, wbId: string): React.CSSProperties {
   const e = edits ?? DEFAULT_EDITS
 
   const rotateDeg = ((clamp(e.rotate, 0, 100) - 50) / 50) * 180
   const zoomScale = 1 + (clamp(e.zoom, 0, 100) / 100) * 1.0
-
   const brightnessVal = 0.5 + (clamp(e.brightness, 0, 100) / 100) * 1.0
   const contrastVal = 0.5 + (clamp(e.contrast, 0, 100) / 100) * 1.0
   const saturateVal = clamp(e.saturation, 0, 100) / 50
 
-  const hueRotateDeg = ((clamp(e.temperature, 0, 100) - 50) / 50) * 30
-  const warm = Math.max(0, clamp(e.temperature, 0, 100) - 50) / 50
-  const sepiaVal = warm * 0.25
-
   return {
     transformOrigin: "center",
     transform: `scale(${zoomScale}) rotate(${rotateDeg}deg)`,
-    filter: `brightness(${brightnessVal}) contrast(${contrastVal}) saturate(${saturateVal}) sepia(${sepiaVal}) hue-rotate(${hueRotateDeg}deg)`,
+    // White balance first, then tone (same order as EditImagePopover)
+    filter: `url(#${wbId}) brightness(${brightnessVal}) contrast(${contrastVal}) saturate(${saturateVal})`,
     willChange: "transform, filter",
   }
 }
@@ -136,6 +134,7 @@ export default function EditPortraitImageGrid({
       : makeDefaultCells()
   })
 
+  const gridId = useId().replace(/[^a-zA-Z0-9_-]/g, "")
   const syncingFromPropsRef = useRef(false)
 
   useEffect(() => {
@@ -198,7 +197,7 @@ export default function EditPortraitImageGrid({
   }, [editingIdx, editable])
 
   const hasAnyEvents = localPrevVends.length > 0
-  const vendPlaceholder = hasAnyEvents ? "Type an event..." : "Vended Event 2026"
+  const vendPlaceholder = hasAnyEvents ? "Add Event 2026" : "Vended Event 2026"
 
   const emitPrevVends = (next: string[]) => {
     const normalized = next.map((s) => (s || "").trim()).filter(Boolean).slice(0, 4)
@@ -366,6 +365,7 @@ export default function EditPortraitImageGrid({
   /* ---------- fit the grid to the window height (851px+) ---------- */
   const sectionRef = useRef<HTMLElement>(null)
   const vendsRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
   const [fit, setFit] = useState<{ width: number; cardHeight: number | null } | null>(null)
 
   useLayoutEffect(() => {
@@ -385,14 +385,20 @@ export default function EditPortraitImageGrid({
       const vendsH = vendsRef.current?.offsetHeight ?? 0
       const gridH = window.innerHeight - top - padY - vendsH
 
-      const naturalWidth = (gridH - ROW_GAP) * CARD_RATIO + COL_GAPS
-      const width = Math.round(clamp(naturalWidth, MIN_GRID_W, MAX_GRID_W))
+      // Read the real gaps from the grid, so the math always matches the CSS
+      const gridStyles = gridRef.current ? getComputedStyle(gridRef.current) : null
+      const rowGap = parseFloat(gridStyles?.rowGap ?? "") || ROW_GAP
+      const colGaps = (parseFloat(gridStyles?.columnGap ?? "") || COL_GAPS / 3) * 3
+
+      const naturalWidth = (gridH - rowGap) * CARD_RATIO + colGaps
+      const width = Math.floor(clamp(naturalWidth, MIN_GRID_W, MAX_GRID_W))
 
       // Already at full width: stretch the cards taller to use the leftover height
       let cardHeight: number | null = null
       if (!keepCardRatio && naturalWidth > MAX_GRID_W) {
-        const cardW = (MAX_GRID_W - COL_GAPS) / 4
-        cardHeight = Math.round(Math.min((gridH - ROW_GAP) / 2, cardW * MAX_CARD_STRETCH))
+        const cardW = (MAX_GRID_W - colGaps) / 4
+        // floor, not round, so rounding can never add a pixel of scroll
+        cardHeight = Math.floor(Math.min((gridH - rowGap) / 2, cardW * MAX_CARD_STRETCH))
       }
 
       setFit((cur) => (cur && cur.width === width && cur.cardHeight === cardHeight ? cur : { width, cardHeight }))
@@ -434,12 +440,12 @@ export default function EditPortraitImageGrid({
   const gradientStyle: React.CSSProperties = backgroundIsDark
     ? {
       background:
-        "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.76) 70%, #000000 100%)",
+        "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 35%, rgba(0,0,0,0.88) 70%, #000000 100%)",
       backdropFilter: "none",
     }
     : {
       background:
-        "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.9) 70%, #FFFFFF 100%)",
+        "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.7) 35%, rgba(255,255,255,0.94) 70%, #FFFFFF 100%)",
       backdropFilter: "none",
     }
 
@@ -454,7 +460,7 @@ export default function EditPortraitImageGrid({
       className="mx-auto flex w-full flex-col items-center justify-center px-0 py-0 min-[851px]:pt-[15px] min-[851px]:pb-[15px]"
     >
       <div className="w-full min-w-[600px] max-w-[1182px] max-[850px]:min-w-0" style={fitStyle}>
-        <div className="grid w-full grid-cols-1 gap-0 overflow-visible min-[851px]:grid-cols-4 min-[851px]:gap-[15px]">
+        <div ref={gridRef} className="grid w-full grid-cols-1 gap-0 overflow-visible min-[851px]:grid-cols-4 min-[851px]:gap-[12px]">
           {cells.map((cell, idx) => {
             const hasImage = Boolean(cell.src)
             const isDragOver = dragOverIdx === idx
@@ -463,8 +469,12 @@ export default function EditPortraitImageGrid({
             const col = idx % 4
             const placement: "right" | "left" = col === 3 ? "left" : "right"
 
-            const imgStyle = editsToImgStyle(cell.edits)
+            const wbId = `wb-${gridId}-${idx}`
+            const imgStyle = editsToImgStyle(cell.edits, wbId)
             const imageHref = normalizePortfolioImageUrl(cell.href ?? "")
+            const titleText = cleanImageText(cell.title, "Title")
+            const descriptionText = cleanImageText(cell.description, "Short description")
+            const showText = editable || Boolean(titleText || descriptionText)
             const patchCell = (patch: Partial<Cell>) => updateCells((prev) => prev.map((item, index) => index === idx ? { ...item, ...patch } : item))
 
             return (
@@ -517,7 +527,10 @@ export default function EditPortraitImageGrid({
                   {!editable && hasImage && imageHref && <a href={imageHref} target="_blank" rel="noopener noreferrer" aria-label={`Open ${cell.title || `image ${idx + 1}`} (opens in new tab)`} className="absolute inset-0 z-[2] focus-visible:outline-2 focus-visible:outline-offset-[-4px]" />}
 
                   {hasImage ? (
-                    <ReframedImage src={cell.src!} alt={cell.title || ""} edits={cell.edits ?? DEFAULT_EDITS} filter={imgStyle.filter} />
+                    <>
+                      <WhiteBalanceFilter id={wbId} temperature={cell.edits?.temperature ?? 50} />
+                      <ReframedImage src={cell.src!} alt={cell.title || ""} edits={cell.edits ?? DEFAULT_EDITS} filter={imgStyle.filter} />
+                    </>
                   ) : null}
 
                   {!hasImage && (
@@ -537,21 +550,43 @@ export default function EditPortraitImageGrid({
                     </div>
                   )}
 
-                  <div
-                    className="
-                      pointer-events-none
-                      absolute bottom-0 left-0 right-0
-                      z-[2]
-                      flex h-[70px] flex-col items-start justify-end
-                      px-[15px] pb-[10px] pt-[12px]
-                         opacity-100 min-[851px]:opacity-0 min-[851px]:group-hover:opacity-100 group-focus-within:opacity-100
-                      transition-opacity
-                    "
-                    style={gradientStyle}
-                  >
-                    <PortfolioImageText value={cell.title ?? "Title"} placeholder="Title" label={`image ${idx + 1} title`} editable={editable} onChange={(title) => patchCell({ title })} className={`m-0 w-full font-inter text-[17px] font-normal leading-[140%] ${overlayTextClass}`} />
-                    <PortfolioImageText value={cell.description ?? "Short description"} placeholder="Short description" label={`image ${idx + 1} description`} editable={editable} onChange={(description) => patchCell({ description })} className={`m-0 w-full font-inter text-[15px] font-normal leading-[140%] ${overlayTextClass}`} />
-                  </div>
+                  {showText && (
+                    <div
+                      className={`
+                        pointer-events-none
+                        absolute bottom-0 left-0 right-0
+                        z-[2]
+                        flex flex-col items-start justify-end
+                        px-[15px] pb-[8px] pt-[12px]
+                        opacity-100 min-[851px]:opacity-0 min-[851px]:group-hover:opacity-100 group-focus-within:opacity-100
+                        transition-opacity
+                        ${editable ? "min-h-[70px]" : ""}
+                      `}
+                      style={gradientStyle}
+                    >
+                      {(editable || titleText) && (
+                        <PortfolioImageText
+                          value={editable ? cell.title ?? "Title" : titleText}
+                          placeholder="Title"
+                          label={`image ${idx + 1} title`}
+                          editable={editable}
+                          onChange={(title) => patchCell({ title })}
+                          className={`m-0 w-full font-inter text-[17px] font-normal leading-[140%] ${overlayTextClass}`}
+                        />
+                      )}
+                      {(editable || descriptionText) && (
+                        <PortfolioImageText
+                          value={editable ? cell.description ?? "Short description" : descriptionText}
+                          placeholder="Short description"
+                          label={`image ${idx + 1} description`}
+                          editable={editable}
+                          maxLines={2}
+                          onChange={(description) => patchCell({ description })}
+                          className={`m-0 w-full font-inter text-[15px] font-normal leading-[140%] ${overlayTextClass}`}
+                        />
+                      )}
+                    </div>
+                  )}
 
                   {editable && isDragOver && (
                     <div className="pointer-events-none absolute inset-0 z-[4] bg-white/20" />
@@ -565,20 +600,19 @@ export default function EditPortraitImageGrid({
                       type="button"
                       aria-label="Image settings"
                       className="
-                        absolute right-[10px] top-[10px]
-                        z-[10]
-                        hidden
-                        h-[24px] w-[24px]
-                        cursor-pointer
+                        absolute right-[10px] top-[10px] z-[10]
+                        hidden min-[851px]:group-hover:flex
+                        h-[28px] w-[28px]
                         items-center justify-center
-                        min-[851px]:group-hover:flex
+                        rounded-full bg-white/90 text-black/60 shadow-sm
+                        cursor-pointer
                       "
                       onClick={(e) => {
                         e.stopPropagation()
                         setOpenEditorIdx((cur) => (cur === idx ? null : idx))
                       }}
                     >
-                      <SlidersIcon className={`${backgroundIsDark ? "text-white" : "text-black"} [&_path]:stroke-current`} />
+                      <SlidersIcon className="size-[18px] text-black/50 [&_path]:stroke-current [&_path]:stroke-[1.25]" />
                     </button>
 
                     {isEditorOpen && (
@@ -725,36 +759,38 @@ export default function EditPortraitImageGrid({
                 </div>
               )
             })}
+            {editable && localPrevVends.length < 4 ? (
+              <div className="flex items-center gap-[12px]">
+                {hasAnyEvents ? (
+                  <span aria-hidden="true" className={`font-inter text-[16px] font-normal leading-[19px] ${secondaryTextClass}`}>
+                    |
+                  </span>
+                ) : null}
+
+                <input
+                  ref={addInputRef}
+                  value={newVend}
+                  onChange={(e) => setNewVend(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault()
+                      addVend(newVend)
+                    }
+                  }}
+                  placeholder={vendPlaceholder}
+                  aria-label="Add previous vend"
+                  // Grows with the text, so it sits in the row like another event
+                  size={Math.max((newVend || vendPlaceholder).length, 4)}
+                  className={`w-auto bg-transparent text-center font-inter text-[16px] font-normal leading-[19px] ${secondaryTextClass} ${secondaryPlaceholderClass} outline-none`}
+                />
+              </div>
+            ) : null}
           </div>
-
-          {editable && localPrevVends.length < 4 ? (
-            <input
-              ref={addInputRef}
-              value={newVend}
-              onChange={(e) => setNewVend(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault()
-                  addVend(newVend)
-                }
-              }}
-              placeholder={vendPlaceholder}
-              className={`
-                w-full max-w-[258px]
-                bg-transparent
-                text-center
-                font-inter
-                text-[16px] font-normal leading-[19px]
-                ${secondaryTextClass}
-                ${secondaryPlaceholderClass}
-                outline-none
-              `}
-            />
-          ) : null}
         </div>
-      ) : null}
+      ) : null
+      }
 
 
-    </section>
+    </section >
   )
 }

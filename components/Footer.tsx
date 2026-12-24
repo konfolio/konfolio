@@ -1,14 +1,42 @@
 import Link from "next/link";
+import MailIcon from "@/components/icons/MailIcon";
+import InstagramIcon from "@/components/icons/InstagramIcon";
 import { inknut } from "@/app/fonts";
 
 const footerLink =
-  "relative text-[17px] leading-[140%] font-normal text-zinc-900 whitespace-nowrap transition-all duration-100 ease-out hover:font-semibold";
+  "relative text-[16px] leading-[140%] font-normal text-zinc-900 whitespace-nowrap transition-all duration-100 ease-out hover:font-semibold";
 
-  const supportEmail =
+const supportEmail =
   "mailto:konfolios@gmail.com?subject=Konfolio%20Support%20Request&body=Hi%20Konfolio%2C%0A%0AI%20need%20help%20with%3A%0A";
 
 const reportIssueEmail =
   "mailto:konfolios@gmail.com?subject=Konfolio%20Bug%20Report&body=Issue%20Description%3A%0A%0ASteps%20to%20Reproduce%3A%0A%0AExpected%20Behavior%3A%0A%0AActual%20Behavior%3A";
+
+/* Replace with Konfolio's real Instagram handle */
+const instagramUrl = "https://www.instagram.com/konfolio";
+
+function ReachOut({ className }: { className: string }) {
+  const iconLink =
+    "inline-flex items-center justify-center text-zinc-900 transition-opacity duration-100 hover:opacity-60";
+
+  return (
+    <div className={`flex items-center gap-[12px] text-[14.5px] leading-[140%] font-normal text-zinc-900 ${className}`}>
+      <span>Reach us here</span>
+      <a href="mailto:konfolios@gmail.com" aria-label="Email Konfolio" className={iconLink}>
+        <MailIcon className="h-[27px] w-[27px]" />
+      </a>
+      <a
+        href={instagramUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Konfolio on Instagram"
+        className={iconLink}
+      >
+        <InstagramIcon className="h-[27px] w-[27px]" />
+      </a>
+    </div>
+  );
+}
 
 export default function Footer() {
   return (
@@ -26,7 +54,7 @@ export default function Footer() {
 
           {/* Vertical nav buttons */}
           <div className="w-full flex flex-col items-center gap-[25px]">
-            <a href="#" className={footerLink}>
+            <a href="/explore" className={footerLink}>
               Explore
             </a>
 
@@ -43,13 +71,7 @@ export default function Footer() {
             </Link>
           </div>
 
-          {/* Reach out (email only italic+underline) */}
-          <p className="text-[14px] leading-[140%] font-normal text-zinc-900 text-center">
-            Reach out to us at{" "}
-            <a href="mailto:konfolios@gmail.com" className="italic underline">
-              konfolios@gmail.com
-            </a>
-          </p>
+          <ReachOut className="justify-center" />
 
           {/* All rights reserved */}
           <p className="text-[12px] leading-[140%] font-normal text-zinc-700 text-center">
@@ -73,18 +95,10 @@ export default function Footer() {
                   konfolio
                 </Link>
 
-                <a
-                  href="#"
-                  className={`${footerLink} no-shift`}
-                  data-text="Explore"
-                >
+                <a href="/explore" className={`${footerLink} no-shift`} data-text="Explore">
                   Explore
                 </a>
-                <a
-                  href={supportEmail}
-                  className={`${footerLink} no-shift`}
-                  data-text="Support"
-                >
+                <a href={supportEmail} className={`${footerLink} no-shift`} data-text="Support">
                   Support
                 </a>
               </div>
@@ -110,18 +124,10 @@ export default function Footer() {
 
             {/* Row 2 */}
             <div className="pt-[38px] flex items-center justify-between">
-              <p className="text-[12px] leading-[140%] font-normal text-zinc-700">
-                All Rights Reserved. Konfolio.
-              </p>
+              <ReachOut className="justify-start" />
 
-              <p className="text-[14px] leading-[140%] font-normal text-zinc-900 text-right">
-                Reach out to us at{" "}
-                <a
-                  href="mailto:konfolios@gmail.com"
-                  className="italic underline"
-                >
-                  konfolios@gmail.com
-                </a>
+              <p className="text-[12px] leading-[140%] font-normal text-zinc-700 text-right">
+                All Rights Reserved. Konfolio.
               </p>
             </div>
           </div>

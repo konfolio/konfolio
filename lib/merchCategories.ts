@@ -104,15 +104,20 @@ export function normalizeMerchLabel(s: string) {
   return s.trim().replace(/\s+/g, " ");
 }
 
-export function keyifyMerchLabel(s: string) {
-  return normalizeMerchLabel(s).toLowerCase();
-}
+const LOW_ACCURACY_RE = /\s*-\s*low accuracy\s*$/i;
 
 export function splitLowAccuracy(label: string) {
-  const re = /\s*-\s*low accuracy\s*$/i;
-  const isLow = re.test(label);
-  const base = isLow
-    ? normalizeMerchLabel(label.replace(re, ""))
-    : normalizeMerchLabel(label);
+  const isLow = LOW_ACCURACY_RE.test(label);
+  const base = normalizeMerchLabel(label.replace(LOW_ACCURACY_RE, ""));
   return { base, isLow };
+}
+
+/** Tag text without the "- Low Accuracy" suffix */
+export function merchTagDisplay(label: string) {
+  return splitLowAccuracy(label).base;
+}
+
+/** Ignores the suffix, so "Multi Sticker" and "Multi Sticker - Low Accuracy" count as the same tag */
+export function keyifyMerchLabel(s: string) {
+  return merchTagDisplay(s).toLowerCase();
 }

@@ -14,6 +14,7 @@ import EditSquareProfileSidebar from "@/components/my-portfolios/square/EditSqua
 import EditSquareImageGrid from "@/components/my-portfolios/square/EditSquareImageGrid";
 import PublishPopover from "@/components/my-portfolios/editor/PublishPopover";
 import PublishMissingFieldsPopover from "@/components/my-portfolios/editor/PublishMissingFieldsPopover";
+import useUndoRedoHotkeys from "@/components/my-portfolios/editor/useUndoRedoHotkeys";
 
 import { supabase } from "@/lib/supabase/browser";
 import {
@@ -113,12 +114,12 @@ function snapshotForDirtyCheck(draft: any) {
     displayName: draft?.displayName ?? "",
     locationText: draft?.locationText ?? "",
     email: draft?.email ?? "",
+    showLocation: draft?.showLocation !== false,
+    showEmail: draft?.showEmail !== false,
     links: draft?.links ?? null,
     merchTags: draft?.merchTags ?? [],
     previousVends: draft?.previousVends ?? [],
     images: Array.isArray(draft?.images) ? draft.images : [],
-    explore_enabled: !!draft?.explore_enabled,
-    thumbnail_url: draft?.thumbnail_url ?? null,
   };
 }
 
@@ -318,11 +319,9 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
   const [missingOptional, setMissingOptional] = useState<string[]>([]);
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
 
-  if (!draft || draft.template !== "square") return null;
-
   useEffect(() => {
-    setAllowExploreSearch(!!draft.explore_enabled);
-  }, [draft.explore_enabled]);
+    setAllowExploreSearch(!!draft?.explore_enabled);
+  }, [draft?.explore_enabled]);
 
   useEffect(() => {
     if (!draft) return;
@@ -338,16 +337,16 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
   const hasUnsavedChanges =
     Boolean(savedSnapshot) && currentSnapshot !== savedSnapshot;
 
-  const bannerSwatches = Array.isArray(draft.bannerSwatches)
+  const bannerSwatches = Array.isArray(draft?.bannerSwatches)
     ? draft.bannerSwatches
     : [];
-  const backgroundSwatches = Array.isArray(draft.backgroundSwatches)
+  const backgroundSwatches = Array.isArray(draft?.backgroundSwatches)
     ? draft.backgroundSwatches
     : [];
 
   const backgroundIsDark = useMemo(
-    () => isDarkHexColor(draft.backgroundColor),
-    [draft.backgroundColor],
+    () => isDarkHexColor(draft?.backgroundColor ?? ""),
+    [draft?.backgroundColor],
   );
 
   const liveUrl = useMemo(() => {
@@ -357,8 +356,7 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
     return `${window.location.origin}/my-portfolios/${draftId}/preview`;
   }, [publishedUrl, draftId]);
 
-  const exitGuardEnabled =
-    !readOnly && (draft.status === "draft" || hasUnsavedChanges);
+  const exitGuardEnabled = !readOnly && hasUnsavedChanges;
 
   async function handleToggleExploreSearch(next: boolean) {
     if (isTogglingExploreSearch || readOnly) return;
@@ -427,7 +425,7 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
   }
 
   async function handlePublish() {
-    if (readOnly) return;
+    if (readOnly || !draft) return;
 
     setPublishOpen(true);
     setPublishStatus("publishing");
@@ -476,8 +474,9 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
       patchDraft(draftId, {
         images,
         profileImageUrl,
-        explore_enabled: allowExploreSearch,
-      });
+      },
+        { history: false },
+      );
 
       const content = {
         bannerColor: draft.bannerColor,
@@ -506,7 +505,6 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
         body: JSON.stringify({
           template: draft.template,
           content,
-          explore_enabled: allowExploreSearch,
         }),
       });
 
@@ -524,7 +522,6 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
             ...content,
             images,
             profileImageUrl,
-            explore_enabled: allowExploreSearch,
           }),
         ),
       );
@@ -565,7 +562,7 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
           ? getJson.exploreEnabled
           : typeof getJson?.explore_enabled === "boolean"
             ? getJson.explore_enabled
-            : true;
+            : allowExploreSearch
 
       const nextThumbnailUrl =
         cleanString(pubJson?.thumbnailUrl) ||
@@ -590,7 +587,7 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
   }
 
   const onPressPublishWithValidation = useCallback(() => {
-    if (readOnly) return;
+    if (readOnly || !draft) return;
 
     const missing = computeMissingLabelsSquare(draft);
     const hasRequired = missing.required.length > 0;
@@ -618,6 +615,10 @@ export default function SquareEditor({ draftId, readOnly = false }: Props) {
       } catch { }
     };
   }, [onPressPublishWithValidation, readOnly]);
+
+  useUndoRedoHotkeys(draftId, !readOnly);
+
+  if (!draft || draft.template !== "square") return null;
 
   const isOptionalOnlyMode =
     !readOnly &&

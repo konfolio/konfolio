@@ -1,6 +1,11 @@
 "use client"
 
 import * as React from "react"
+import EyeIcon from "@/components/icons/EyeIcon"
+
+const ThinEyeIcon = ({ className }: { className?: string }) => (
+  <EyeIcon className={className} strokeWidth={1} absoluteStrokeWidth />
+)
 
 export type PortfolioMoreAction =
   | "editName"
@@ -27,8 +32,12 @@ type Props = {
     delete: IconComponent
   }
 
+  /** No longer used; kept so existing callers don't break */
   figmaOffset?: { rightPx: number; topPx: number }
 }
+
+const GAP = 8 // space between the button and the menu
+const VIEWPORT_MARGIN = 12 // closest the menu gets to the window edge
 
 export default function PortfolioMoreMenu({
   open,
@@ -36,9 +45,10 @@ export default function PortfolioMoreMenu({
   onAction,
   exploreEnabled,
   icons,
-  figmaOffset = { rightPx: 325, topPx: 97 },
 }: Props) {
   const rootRef = React.useRef<HTMLDivElement | null>(null)
+  const [placement, setPlacement] = React.useState<"below" | "above">("below")
+  const [shiftX, setShiftX] = React.useState(0)
 
   React.useEffect(() => {
     if (!open) return
@@ -63,92 +73,128 @@ export default function PortfolioMoreMenu({
     }
   }, [open, onClose])
 
+  // Keep the menu inside the window: open upward if there's no room below,
+  // and nudge it right if it would run off the left edge
+  React.useLayoutEffect(() => {
+    if (!open) {
+      setPlacement("below")
+      setShiftX(0)
+      return
+    }
+
+    const place = () => {
+      const el = rootRef.current
+      const anchor = el?.offsetParent as HTMLElement | null // the element the menu is positioned against
+      if (!el || !anchor) return
+
+      const a = anchor.getBoundingClientRect()
+      const menuH = el.offsetHeight
+      const menuW = el.offsetWidth
+
+      const spaceBelow = window.innerHeight - a.bottom - VIEWPORT_MARGIN
+      const spaceAbove = a.top - VIEWPORT_MARGIN
+      const fitsBelow = spaceBelow >= menuH + GAP
+      setPlacement(!fitsBelow && spaceAbove > spaceBelow ? "above" : "below")
+
+      // The menu is right-aligned to the anchor, so its left edge is a.right - menuW
+      const left = a.right - menuW
+      setShiftX(left < VIEWPORT_MARGIN ? VIEWPORT_MARGIN - left : 0)
+    }
+
+    place()
+    window.addEventListener("resize", place)
+    window.addEventListener("scroll", place, true)
+    return () => {
+      window.removeEventListener("resize", place)
+      window.removeEventListener("scroll", place, true)
+    }
+  }, [open])
+
   if (!open) return null
 
   const linkAccessLabel = exploreEnabled ? "Link Access Only" : "Public View"
 
   return (
-    <div ref={rootRef} className="absolute right-0 top-[calc(100%+8px)] z-50">
+    <div
+      ref={rootRef}
+      className={[
+        "absolute right-0 z-50",
+        placement === "above" ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]",
+      ].join(" ")}
+      style={shiftX ? { transform: `translateX(${shiftX}px)` } : undefined}
+    >
       <div
+        role="menu"
+        aria-label="Portfolio more menu"
         className={[
-          "relative",
-          `right-[${figmaOffset.rightPx}px]`,
-          `top-[${figmaOffset.topPx}px]`,
+          "relative w-[200px] h-[250px]",
+          "flex flex-col items-center",
+          "p-[10px] gap-[5px]",
+          "bg-white rounded-[15px]",
+          "shadow-[2px_2px_10px_rgba(0,0,0,0.1)]",
         ].join(" ")}
       >
-        <div
-          role="menu"
-          aria-label="Portfolio more menu"
-          className={[
-            "relative w-[200px] h-[250px]",
-            "flex flex-col items-center",
-            "p-[10px] gap-[5px]",
-            "bg-white rounded-[15px]",
-            "shadow-[2px_2px_10px_rgba(0,0,0,0.1)]",
-          ].join(" ")}
-        >
-          <MenuItem
-            label="Edit Name"
-            Icon={icons.editName}
-            variant="default"
-            onClick={() => {
-              onClose()
-              onAction?.("editName")
-            }}
-          />
+        <MenuItem
+          label="Edit Name"
+          Icon={icons.editName}
+          variant="default"
+          onClick={() => {
+            onClose()
+            onAction?.("editName")
+          }}
+        />
 
-          <MenuItem
-            label={linkAccessLabel}
-            Icon={icons.linkAccessOnly}
-            variant="default"
-            onClick={() => {
-              onClose()
-              onAction?.("linkAccessOnly")
-            }}
-          />
+        <MenuItem
+          label={linkAccessLabel}
+          Icon={ThinEyeIcon}
+          variant="default"
+          onClick={() => {
+            onClose()
+            onAction?.("linkAccessOnly")
+          }}
+        />
 
-          <MenuItem
-            label="Duplicate"
-            Icon={icons.duplicate}
-            variant="default"
-            onClick={() => {
-              onClose()
-              onAction?.("duplicate")
-            }}
-          />
+        <MenuItem
+          label="Duplicate"
+          Icon={icons.duplicate}
+          variant="default"
+          onClick={() => {
+            onClose()
+            onAction?.("duplicate")
+          }}
+        />
 
-          <Divider />
+        <Divider />
 
-          <MenuItem
-            label="Edit URL"
-            Icon={icons.editUrl}
-            variant="default"
-            onClick={() => {
-              onClose()
-              onAction?.("editUrl")
-            }}
-          />
+        <MenuItem
+          label="Edit URL"
+          Icon={icons.editUrl}
+          variant="default"
+          onClick={() => {
+            onClose()
+            onAction?.("editUrl")
+          }}
+        />
 
-          <MenuItem
-            label="Export"
-            Icon={icons.export}
-            variant="default"
-            onClick={() => {
-              onClose()
-              onAction?.("export")
-            }}
-          />
+        <MenuItem
+          label="Export"
+          Icon={icons.export}
+          variant="default"
+          onClick={() => {
+            onClose()
+            onAction?.("export")
+          }}
+        />
 
-          <MenuItem
-            label="Delete"
-            Icon={icons.delete}
-            variant="danger"
-            onClick={() => {
-              onClose()
-              onAction?.("delete")
-            }}
-          />
-        </div>
+        <MenuItem
+          label="Delete"
+          Icon={icons.delete}
+          variant="danger"
+          onClick={() => {
+            onClose()
+            onAction?.("delete")
+          }}
+        />
       </div>
     </div>
   )
@@ -206,8 +252,8 @@ function MenuItem({
 
 function Divider() {
   return (
-    <div className="flex flex-row items-center w-[180px] h-[20px] rounded-[10px] py-[10px]">
-      <div className="w-[180px] h-0 border-t border-t-[#D3D3D3]" />
+    <div className="flex flex-row items-center justify-center w-[180px] h-[20px] rounded-[10px] py-[10px]">
+      <div className="w-[160px] h-0 border-t border-t-[#E9E9E9]" />
     </div>
   )
 }

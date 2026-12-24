@@ -25,7 +25,13 @@ import ThreeDotsIcon from "@/components/icons/ThreeDotsIcon";
 import PlusIcon from "@/components/icons/PlusIcon";
 import ArrowDown from "@/components/icons/ArrowDown";
 
-import StatusSelect, { useStatusOptions } from "./StatusSelect";
+import StatusSelect, {
+  customStatusPresets,
+  defaultStatusKey,
+  readStatusOptions,
+  useStatusOptions,
+} from "./StatusSelect";
+import CustomStatusSelect from "./CustomStatusSelect";
 import type { HistoryEntryInput } from "@/hooks/useUndoHistory";
 import { HIGHLIGHT_COLORS } from "./highlightColors";
 import {
@@ -37,6 +43,7 @@ import {
 import {
   cellClass,
   cellText,
+  CopyCellButton,
   EditableAnswer,
   EditableNotes,
   formatTimeSubmitted,
@@ -55,6 +62,7 @@ export type Field = {
   required: boolean;
   options: any;
   sort_order: number;
+  page?: number | null;
 };
 
 export type StatusFilter = "pending" | "accepted" | "rejected" | "all";
@@ -107,7 +115,7 @@ type BuiltinKey =
   | "location"
   | "konfolio";
 
-type ColumnConfig = {
+export type ColumnConfig = {
   id: string;
   kind: ColumnKind;
   fieldKey?: string;
@@ -118,15 +126,89 @@ type ColumnConfig = {
   /** Taken off the table (Notes/Status only); can be added back from "+" */
   removed?: boolean;
   options?: string[];
+  optionsId?: string;
+  page?: number;
 };
 
-/** Questions and dropdowns start locked; Notes and dividers stay editable (built-ins: see LOCKED_BY_DEFAULT_BUILTINS) */
-const defaultLocked = (kind: ColumnKind) => kind === "field" || kind === "dropdown";
+/** New columns start unlocked */
+const defaultLocked = (_kind: ColumnKind) => false;
 
-/** Questions that start unlocked (organizers commonly edit these answers) */
-const UNLOCKED_QUESTIONS = [/partner/i];
-const startsUnlocked = (f: Field) =>
-  UNLOCKED_QUESTIONS.some((re) => re.test(f.label) || re.test(f.field_key));
+/**
+ * Keeps question columns in the form's order. Adds columns for new questions;
+ * when `reorder` is set, question columns are re-sorted into the slots they
+ * already occupy, so built-in, notes and divider columns stay where they are.
+ */
+export function syncFieldColumns(cols: ColumnConfig[], fields: Field[], reorder: boolean): ColumnConfig[] {
+  const known = new Set(cols.filter((c) => c.kind === "field").map((c) => c.fieldKey));
+  const missing: ColumnConfig[] = fields
+    .filter((f) => !known.has(f.field_key))
+    .map((f) => ({
+      id: `field-${f.field_key}`,
+      kind: "field",
+      fieldKey: f.field_key,
+      label: f.label,
+      hidden: false,
+      locked: false,
+    }));
+  const next = missing.length > 0 ? [...cols, ...missing] : cols;
+  if (!reorder) return next;
+
+  const rank = new Map(fields.map((f, i) => [f.field_key, i]));
+  const slots = next.flatMap((c, i) => (c.kind === "field" ? [i] : []));
+  const sorted = slots
+    .map((i, pos) => ({ c: next[i], pos }))
+    .sort(
+      (a, b) =>
+        (rank.get(a.c.fieldKey ?? "") ?? Infinity) - (rank.get(b.c.fieldKey ?? "") ?? Infinity) ||
+        a.pos - b.pos, // copies stay after their original; removed questions keep their place at the end
+    )
+    .map(({ c }) => c);
+
+  if (sorted.every((c, k) => c === next[slots[k]])) return next;
+  const out = [...next];
+  slots.forEach((slot, k) => {
+    out[slot] = sorted[k];
+  });
+  return out;
+}
+
+/**
+ * Keeps one divider before each form page after the first. Dividers added by hand
+ * aren't touched, and page dividers the organizer deleted stay deleted.
+ */
+export function syncPageDividers(
+  cols: ColumnConfig[],
+  fields: Field[],
+  reposition: boolean,
+): ColumnConfig[] {
+  const pageOf = new Map(fields.map((f) => [f.field_key, f.page ?? 1]));
+  const pages = Array.from(new Set(pageOf.values()))
+    .filter((p) => p > 1)
+    .sort((a, b) => a - b);
+
+  const existing = new Map<number, ColumnConfig>();
+  for (const c of cols) if (c.page) existing.set(c.page, c);
+
+  const samePages = pages.length === existing.size && pages.every((p) => existing.has(p));
+  if (samePages && !reposition) return cols;
+
+  const out = cols.filter((c) => !c.page);
+  for (const page of pages) {
+    const divider: ColumnConfig = existing.get(page) ?? {
+      id: `page-${page}`,
+      kind: "divider",
+      page,
+      label: `Page ${page} divider`,
+      hidden: false,
+      locked: false,
+    };
+    const at = out.findIndex((c) => c.kind === "field" && pageOf.get(c.fieldKey ?? "") === page);
+    out.splice(at === -1 ? out.length : at, 0, divider);
+  }
+  return out;
+}
+
+export const valuesStorageKeyFor = (formId: string) => `konfolio_app_column_values_${formId}`;
 
 /** Built-in columns, in their default order */
 const BUILTIN_COLUMNS: { key: BuiltinKey; label: string; width: number }[] = [
@@ -144,8 +226,8 @@ const BUILTIN_COLUMNS: { key: BuiltinKey; label: string; width: number }[] = [
 /** Built-ins the organizer edits directly (and can delete) */
 const EDITABLE_BUILTINS = new Set<BuiltinKey>(["notes", "status"]);
 
-/** Built-ins that start locked (everything else starts unlocked) */
-const LOCKED_BY_DEFAULT_BUILTINS = new Set<BuiltinKey>(["konfolio"]);
+/** Built-ins that start locked (none: every column starts unlocked) */
+const LOCKED_BY_DEFAULT_BUILTINS = new Set<BuiltinKey>();
 
 /** Original profile built-ins can only be hidden; Notes/Status and any copies can be deleted */
 const isUndeletable = (c: ColumnConfig) =>
@@ -158,7 +240,7 @@ const isUndeletable = (c: ColumnConfig) =>
  * Ids match the old fixed ids, so saved widths carry over; `labels` carries over
  * names given to the old fixed Notes/Status headers.
  */
-function withBuiltins(cols: ColumnConfig[], labels: Record<string, string> = {}): ColumnConfig[] {
+export function withBuiltins(cols: ColumnConfig[], labels: Record<string, string> = {}): ColumnConfig[] {
   const have = new Set(
     cols.filter((c) => c.kind === "builtin").map((c) => c.builtinKey),
   );
@@ -216,6 +298,54 @@ function pickFieldKey(
   return null;
 }
 
+/** Form questions shown by a built-in column instead of their own column (field_key → built-in key) */
+export function builtinKeyByField(fields: Field[]): Map<string, string> {
+  const map = new Map<string, string>([
+    ["first_name", "first"],
+    ["last_name", "last"],
+    ["preferred_name", "preferred"],
+    ["business_name", "business"],
+  ]);
+  const preferred = fields.find((f) => f.label.trim().toLowerCase() === "preferred name");
+  if (preferred) map.set(preferred.field_key, "preferred");
+  const emailKey = pickFieldKey(fields, [/email/i], ["email", "Email"]);
+  if (emailKey) map.set(emailKey, "email");
+  const locationKey = pickFieldKey(
+    fields,
+    [/location/i, /city/i, /state/i, /where.*based/i],
+    ["location", "Location"],
+  );
+  if (locationKey) map.set(locationKey, "location");
+  return map;
+}
+
+/** Built-in columns that only show while the form asks for them */
+const QUESTION_BUILTINS = new Set<string>([
+  "first",
+  "last",
+  "preferred",
+  "business",
+  "email",
+  "location",
+]);
+
+/** Leaves out columns whose question was deleted from the form (the saved layout keeps them) */
+export function columnsOnForm(cols: ColumnConfig[], fields: Field[]): ColumnConfig[] {
+  if (fields.length === 0) return cols; // questions haven't loaded yet
+  const keys = new Set(fields.map((f) => f.field_key));
+  const builtins = new Set<string>();
+  builtinKeyByField(fields).forEach((builtin, key) => {
+    if (keys.has(key)) builtins.add(builtin);
+  });
+  return cols.filter((c) => {
+    if (c.kind === "field") return keys.has(c.fieldKey ?? "");
+    if (c.kind === "builtin" && QUESTION_BUILTINS.has(c.builtinKey ?? "")) {
+      return builtins.has(c.builtinKey ?? "");
+    }
+    return true;
+  });
+}
+
 export default function ApplicationsTable({
   formId,
   apps,
@@ -249,8 +379,10 @@ export default function ApplicationsTable({
     Record<string, Record<string, string>>
   >({});
   const columnsHydrated = useRef(false);
+  const [columnsReady, setColumnsReady] = useState(false);
+  const fieldOrderStorageKey = `konfolio_app_field_order_${formId}`;
   const columnsStorageKey = columnsStorageKeyFor(formId);
-  const valuesStorageKey = `konfolio_app_column_values_${formId}`;
+  const valuesStorageKey = valuesStorageKeyFor(formId);
   /** Names given to the old fixed Notes/Status headers (read once, to carry them over) */
   const legacyLabelsStorageKey = `konfolio_app_fixed_labels_${formId}`;
   const [statusOptions, saveStatusOptions] = useStatusOptions(formId);
@@ -274,8 +406,12 @@ export default function ApplicationsTable({
     } catch {
       // ignore malformed local storage
     }
-    // Built-ins are always present (older saved layouts get them added)
-    setColumns(withBuiltins(saved, legacyLabels));
+    // Added columns used to be called "Dropdown"
+    const renamed = saved.map((c) =>
+      c.kind === "dropdown" ? { ...c, label: c.label.replace(/^Dropdown\b/, "Status") } : c,
+    );
+    setColumns(withBuiltins(renamed, legacyLabels));
+    setColumnsReady(true);
   }, [formId, columnsStorageKey, valuesStorageKey, legacyLabelsStorageKey]);
 
   useEffect(() => {
@@ -295,10 +431,14 @@ export default function ApplicationsTable({
     } catch {
       // ignore storage errors
     }
+    window.dispatchEvent(new CustomEvent(COLUMNS_SYNC_EVENT, { detail: valuesStorageKey }));
   }, [customValues, valuesStorageKey]);
 
   /** Columns drawn in the table (removed ones stay in the saved layout only) */
-  const shownColumns = useMemo(() => columns.filter((c) => !c.removed), [columns]);
+  const shownColumns = useMemo(
+    () => columnsOnForm(columns.filter((c) => !c.removed), fields),
+    [columns, fields],
+  );
   const removedColumns = useMemo(() => columns.filter((c) => c.removed), [columns]);
 
   const [columnPickerOpen, setColumnPickerOpen] = useState(false);
@@ -496,6 +636,44 @@ export default function ApplicationsTable({
     });
   }
 
+  // Columns changed elsewhere (e.g. unlocked from the applicant drawer): reload them
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      if ((e as CustomEvent).detail !== columnsStorageKey) return;
+      let raw: string | null = null;
+      try {
+        raw = localStorage.getItem(columnsStorageKey);
+      } catch {
+        return;
+      }
+      // The table's own saves match its current columns, so they're skipped
+      if (!raw || raw === JSON.stringify(snapshotRef.current?.columns ?? [])) return;
+      try {
+        setColumns(withBuiltins(JSON.parse(raw)));
+      } catch {
+        // ignore malformed storage
+      }
+    };
+    window.addEventListener(COLUMNS_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(COLUMNS_SYNC_EVENT, onSync);
+  }, [columnsStorageKey]);
+
+  // Notes/dropdown values edited in the applicant drawer: reload them
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      if ((e as CustomEvent).detail !== valuesStorageKey) return;
+      try {
+        const raw = localStorage.getItem(valuesStorageKey);
+        if (!raw || raw === JSON.stringify(snapshotRef.current?.customValues ?? {})) return;
+        setCustomValues(JSON.parse(raw));
+      } catch {
+        // ignore malformed storage
+      }
+    };
+    window.addEventListener(COLUMNS_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(COLUMNS_SYNC_EVENT, onSync);
+  }, [valuesStorageKey]);
+
   function handleDelete(id: string) {
     setRowMenuOpenId(null);
     if (!window.confirm("Delete this application? This can't be undone.")) {
@@ -645,7 +823,7 @@ export default function ApplicationsTable({
         const answers = a.answers ?? {};
         const v =
           preferredField &&
-          Object.prototype.hasOwnProperty.call(answers, preferredField.id)
+            Object.prototype.hasOwnProperty.call(answers, preferredField.id)
             ? answers[preferredField.id]
             : answers[preferredField?.field_key ?? "preferred_name"];
         if (Array.isArray(v)) return v.join(", ");
@@ -682,6 +860,13 @@ export default function ApplicationsTable({
       }
       return answerText(answerOverrides, a.id, `@${c.builtinKey}`, builtinOriginal(a, c.builtinKey as BuiltinKey));
     }
+    if (c.kind === "dropdown") {
+      // Saved as a key; copy the label people see
+      const presets = customStatusPresets(c.options);
+      const options = readStatusOptions(`${formId}_${c.optionsId ?? c.id}`, presets);
+      const key = customValues[c.id]?.[a.id] || defaultStatusKey(options, presets);
+      return options.find((o) => o.key === key)?.label ?? key;
+    }
     return customValues[c.id]?.[a.id] ?? "";
   }
 
@@ -714,44 +899,44 @@ export default function ApplicationsTable({
     () =>
       [...fields]
         .filter((f) => f.field_key && !fixedFieldKeys.has(f.field_key))
-        .sort((a, b) => a.sort_order - b.sort_order),
+        .sort((a, b) => (a.page ?? 1) - (b.page ?? 1) || a.sort_order - b.sort_order),
     [fields, fixedFieldKeys],
   );
 
-  // All questions are shown by default. Once fields load, seed a column for
-  // any pickable field that doesn't have a column yet (new form questions
-  // added later also get appended automatically), without touching columns
-  // the organizer has already customized (renamed/hidden/reordered/etc).
-  // Done during render (React's "adjust state from props" pattern) rather
-  // than in an effect, guarded by state (not a ref, which can't be written
-  // during render) so it only runs when the set of pickable fields changes.
-  const [mergedFieldKeysSignature, setMergedFieldKeysSignature] =
-    useState("");
-  const pickableFieldKeysSignature = pickableFields
-    .map((f) => f.field_key)
-    .join("|");
-  if (
-    pickableFields.length > 0 &&
-    mergedFieldKeysSignature !== pickableFieldKeysSignature
-  ) {
-    setMergedFieldKeysSignature(pickableFieldKeysSignature);
-    const known = new Set(
-      columns.filter((c) => c.kind === "field").map((c) => c.fieldKey),
-    );
-    const missing = pickableFields.filter((f) => !known.has(f.field_key));
-    if (missing.length > 0) {
-      setColumns((prev) => [
-        ...prev,
-        ...missing.map((f) => ({
-          id: `field-${f.field_key}`,
-          kind: "field" as const,
-          fieldKey: f.field_key,
-          label: f.label,
-          hidden: false,
-          locked: !startsUnlocked(f),
-        })),
-      ]);
+  // Question columns follow the form: new questions get a column, and when the
+  // form's question order changes, question columns are re-sorted to match.
+  // Waits for the saved layout to load, so the result isn't overwritten by it.
+  // Done during render (React's "adjust state from props" pattern), guarded by
+  // state so it only runs when the form's questions or their order change.
+  const [mergedSignature, setMergedSignature] = useState("");
+  const pickableFieldKeysSignature = pickableFields.map((f) => f.field_key).join("|");
+  const pagesSignature = pickableFields.map((f) => `${f.field_key}@${f.page ?? 1}`).join("|");
+  if (columnsReady && pickableFields.length > 0 && mergedSignature !== pagesSignature) {
+    setMergedSignature(pagesSignature);
+
+    // Only re-sort when the form's order differs from the last one applied, so
+    // question columns moved by hand stay put until the form itself is reordered
+    const pagesStorageKey = `konfolio_app_field_pages_${formId}`;
+    let lastAppliedOrder: string | null = null;
+    let lastAppliedPages: string | null = null;
+    try {
+      lastAppliedOrder = localStorage.getItem(fieldOrderStorageKey);
+      lastAppliedPages = localStorage.getItem(pagesStorageKey);
+      localStorage.setItem(fieldOrderStorageKey, pickableFieldKeysSignature);
+      localStorage.setItem(pagesStorageKey, pagesSignature);
+    } catch {
+      // ignore storage errors
     }
+    const formOrderChanged = lastAppliedOrder !== pickableFieldKeysSignature;
+    const pagesChanged = lastAppliedPages !== pagesSignature;
+
+    setColumns((prev) =>
+      syncPageDividers(
+        syncFieldColumns(prev, pickableFields, formOrderChanged),
+        pickableFields,
+        formOrderChanged || pagesChanged,
+      ),
+    );
   }
 
   const hiddenColumns = useMemo(
@@ -775,34 +960,20 @@ export default function ApplicationsTable({
         fieldKey: field.field_key,
         label: field.label,
         hidden: false,
-        locked: !startsUnlocked(field),
+        locked: false,
       },
     ]);
     setColumnPickerOpen(false);
   }
 
   function addCustomColumn(kind: "notes" | "dropdown" | "divider", afterId?: string) {
-    let options: string[] | undefined;
-    if (kind === "dropdown") {
-      const raw = window.prompt(
-        "Dropdown options, separated by commas:",
-        "Option 1, Option 2",
-      );
-      if (raw === null) return;
-      options = raw
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-    }
     record();
     const newColumn: ColumnConfig = {
       id: uid(),
       kind,
-      label:
-        kind === "notes" ? "Notes" : kind === "dropdown" ? "Dropdown" : "",
+      label: kind === "notes" ? "Notes" : kind === "dropdown" ? "Status" : "",
       hidden: false,
       locked: defaultLocked(kind),
-      options,
     };
     setColumns((prev) => {
       if (!afterId) return [...prev, newColumn];
@@ -845,6 +1016,7 @@ export default function ApplicationsTable({
     const copy: ColumnConfig = {
       ...source,
       id: copyId,
+      optionsId: source.kind === "dropdown" ? source.optionsId ?? source.id : undefined,
       label: `${source.label} (copy)`,
       locked:
         source.kind === "builtin"
@@ -870,12 +1042,13 @@ export default function ApplicationsTable({
 
   function moveColumn(id: string, direction: -1 | 1) {
     record();
+    const onScreen = new Set(shownColumns.map((c) => c.id));
     setColumns((prev) => {
       const idx = prev.findIndex((c) => c.id === id);
       if (idx === -1) return prev;
-      // Step over removed columns, which aren't on screen
+      // Step over columns that aren't on screen
       let swapWith = idx + direction;
-      while (swapWith >= 0 && swapWith < prev.length && prev[swapWith].removed) {
+      while (swapWith >= 0 && swapWith < prev.length && !onScreen.has(prev[swapWith].id)) {
         swapWith += direction;
       }
       if (swapWith < 0 || swapWith >= prev.length) return prev;
@@ -902,11 +1075,19 @@ export default function ApplicationsTable({
       return;
     }
 
+    // Page dividers are remembered as removed, so they don't come back on reload
+    if (column.page) {
+      record();
+      setColumns((prev) => prev.map((c) => (c.id === id ? { ...c, removed: true } : c)));
+      setColumnMenuOpenId(null);
+      return;
+    }
+
     // Dividers hold no data, so there's nothing to confirm losing.
     if (
       column.kind !== "divider" &&
       !window.confirm(
-        "Delete this column? Any notes or dropdown values entered in it will be lost.",
+        "Delete this column? Any notes or statuses entered in it will be lost.",
       )
     ) {
       return;
@@ -1038,9 +1219,8 @@ export default function ApplicationsTable({
       aria-label={`${label} column options`}
       aria-expanded={columnMenuOpenId === id}
       onClick={() => setColumnMenuOpenId((prev) => (prev === id ? null : id))}
-      className={`absolute right-[12px] top-1/2 flex -translate-y-1/2 items-center rounded-full p-[2px] transition-opacity hover:bg-black/5 focus-visible:opacity-100 ${
-        columnMenuOpenId === id ? "opacity-100" : "opacity-0 group-hover/th:opacity-100"
-      }`}
+      className={`absolute right-[12px] top-1/2 flex -translate-y-1/2 items-center rounded-full p-[2px] transition-opacity hover:bg-black/5 focus-visible:opacity-100 ${columnMenuOpenId === id ? "opacity-100" : "opacity-0 group-hover/th:opacity-100"
+        }`}
     >
       <ThreeDotsIcon className="h-[18px] w-[18px]" />
     </button>
@@ -1059,9 +1239,8 @@ export default function ApplicationsTable({
           <div className="min-h-0 flex-1 overflow-auto">
             <table
               ref={tableRef}
-              className={`table-fixed border-separate border-spacing-0 text-[14px] ${
-                resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
-              }`}
+              className={`table-fixed border-separate border-spacing-0 text-[14px] ${resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
+                }`}
               style={{ width: tableWidth }}
             >
               <colgroup>
@@ -1111,9 +1290,8 @@ export default function ApplicationsTable({
                   ) : (
                     <th className={`group/th relative h-[45px] px-2 text-left font-normal ${thHover}`}>
                       <div
-                        className={`flex min-w-0 items-center ${
-                          columnMenuOpenId === "time" ? "pr-[26px]" : "group-hover/th:pr-[26px]"
-                        }`}
+                        className={`flex min-w-0 items-center ${columnMenuOpenId === "time" ? "pr-[26px]" : "group-hover/th:pr-[26px]"
+                          }`}
                       >
                         <span className="truncate">Time Submitted</span>
                       </div>
@@ -1154,17 +1332,15 @@ export default function ApplicationsTable({
                     return (
                       <th
                         key={c.id}
-                        className={`group/th relative h-[45px] text-left font-normal ${thHover} ${
-                          c.kind === "divider" ? "group px-[10px]" : "px-2"
-                        }`}
+                        className={`group/th relative h-[45px] text-left font-normal ${thHover} ${c.kind === "divider" ? "group px-[10px]" : "px-2"
+                          }`}
                       >
                         {c.kind === "divider" ? (
                           <>
                             <span
                               aria-hidden
-                              className={`absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10 ${
-                                c.locked || viewOnly ? "" : "group-hover:invisible"
-                              }`}
+                              className={`absolute inset-y-[10px] left-1/2 w-px -translate-x-1/2 bg-black/10 ${c.locked || viewOnly ? "" : "group-hover:invisible"
+                                }`}
                             />
                             {!c.locked && !viewOnly && (
                               <button
@@ -1183,9 +1359,8 @@ export default function ApplicationsTable({
                         ) : (
                           <>
                             <div
-                              className={`flex min-w-0 items-center gap-[6px] ${
-                                columnMenuOpenId === c.id ? "pr-[26px]" : "group-hover/th:pr-[26px]"
-                              }`}
+                              className={`flex min-w-0 items-center gap-[6px] ${columnMenuOpenId === c.id ? "pr-[26px]" : "group-hover/th:pr-[26px]"
+                                }`}
                             >
                               <span className="truncate" title={c.label}>{c.label}</span>
                             </div>
@@ -1284,7 +1459,7 @@ export default function ApplicationsTable({
                               className={menuItem}
                             >
                               <ListPlus size={14} className="shrink-0 text-black/40" />
-                              Add Dropdown
+                              Add Status
                             </button>
                             <button
                               type="button"
@@ -1415,7 +1590,7 @@ export default function ApplicationsTable({
                         </button>
                         <button type="button" onClick={() => addCustomColumn("dropdown")} className={menuItem}>
                           <ListPlus size={14} className="shrink-0 text-black/40" />
-                          Dropdown
+                          Status
                         </button>
                         <button type="button" onClick={() => addCustomColumn("divider")} className={menuItem}>
                           <SeparatorVertical size={14} className="shrink-0 text-black/40" />
@@ -1468,9 +1643,8 @@ export default function ApplicationsTable({
                       }}
                       onClick={(e) => handleRowClick(e, a)}
                       style={highlight ? { backgroundColor: highlight.tint } : undefined}
-                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${
-                        isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
-                      }`}
+                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
+                        }`}
                     >
                       <td className="sticky left-0 z-10 bg-inherit px-2 py-2 text-center text-black/40 group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))]">
                         <span
@@ -1510,12 +1684,18 @@ export default function ApplicationsTable({
                         ) : (
                           <td
                             key={c.id}
-                            className={c.kind === "divider" ? "relative px-[10px] py-2" : "px-2 py-2"}
+                            className={
+                              c.kind === "divider"
+                                ? "relative px-[10px] py-2"
+                                : c.builtinKey === "email"
+                                  ? "group/copy relative px-2 py-2"
+                                  : "px-2 py-2"
+                            }
                             onClick={
                               c.kind === "notes" ||
-                              c.kind === "dropdown" ||
-                              (c.kind === "builtin" &&
-                                (c.builtinKey === "konfolio" || c.builtinKey === "status"))
+                                c.kind === "dropdown" ||
+                                (c.kind === "builtin" &&
+                                  (c.builtinKey === "konfolio" || c.builtinKey === "status"))
                                 ? (e) => e.stopPropagation()
                                 : undefined
                             }
@@ -1554,6 +1734,11 @@ export default function ApplicationsTable({
                                   </div>
                                 );
                               })()}
+
+                            {/* Email: copy button on hover */}
+                            {c.builtinKey === "email" && columnText(c, a) && (
+                              <CopyCellButton text={columnText(c, a)} label={`Copy email for row ${idx + 1}`} />
+                            )}
 
                             {/* Notes: editable while unlocked (in both modes) */}
                             {c.kind === "builtin" &&
@@ -1629,24 +1814,21 @@ export default function ApplicationsTable({
                                 disabled={c.locked || viewOnly}
                                 onChange={(e) => setCustomValue(c.id, a.id, e.target.value)}
                                 placeholder="—"
-                                className="w-full bg-transparent text-[14px] text-zinc-700 outline-none disabled:opacity-60"
+                                className="w-full bg-transparent text-[14px] text-zinc-700 placeholder:text-[#A5A5A5] outline-none disabled:opacity-60"
                               />
                             )}
 
                             {c.kind === "dropdown" && (
-                              <select
+                              <CustomStatusSelect
+                                formId={formId}
+                                optionsId={c.optionsId ?? c.id}
+                                presets={c.options}
                                 value={customValues[c.id]?.[a.id] ?? ""}
+                                onChange={(v) => setCustomValue(c.id, a.id, v)}
                                 disabled={c.locked || viewOnly}
-                                onChange={(e) => setCustomValue(c.id, a.id, e.target.value)}
-                                className="w-full bg-transparent text-[14px] text-zinc-700 outline-none disabled:opacity-60"
-                              >
-                                <option value="">—</option>
-                                {(c.options ?? []).map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
+                                ariaLabel={`${c.label} for row ${idx + 1}`}
+                                className="w-full text-[14px]"
+                              />
                             )}
 
                             {c.kind === "divider" && (
@@ -1660,9 +1842,8 @@ export default function ApplicationsTable({
                       )}
 
                       <td
-                        className={`sticky right-0 bg-inherit px-2 py-2 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${
-                          rowMenuOpenId === a.id ? "z-30" : "z-10"
-                        }`}
+                        className={`sticky right-0 bg-inherit px-2 py-2 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${rowMenuOpenId === a.id ? "z-30" : "z-10"
+                          }`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
@@ -1709,9 +1890,8 @@ export default function ApplicationsTable({
                                 Highlight
                               </span>
                               <ArrowDown
-                                className={`shrink-0 text-black/40 transition-transform ${
-                                  highlightSubmenuOpen ? "rotate-180" : ""
-                                }`}
+                                className={`shrink-0 text-black/40 transition-transform ${highlightSubmenuOpen ? "rotate-180" : ""
+                                  }`}
                               />
                             </button>
                             {highlightSubmenuOpen && (
