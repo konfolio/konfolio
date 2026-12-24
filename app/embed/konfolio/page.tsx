@@ -41,6 +41,52 @@ export default function KonfolioEmbedPage() {
     }
   }, [payload]);
 
+  // Forward navigation from inside the frame to the organizer's applicant feed.
+  useEffect(() => {
+    const send = (message: object) => window.parent.postMessage(message, window.location.origin);
+    const isTextEntry = (target: EventTarget | null) => target instanceof HTMLElement &&
+      (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      send({ type: "konfolio-preview-wheel", deltaX: event.deltaX, deltaY: event.deltaY });
+    };
+    const navigationKeys = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"]);
+    const onKey = (event: KeyboardEvent) => {
+      if (isTextEntry(event.target) || event.ctrlKey || event.metaKey || event.altKey || !navigationKeys.has(event.key)) return;
+      event.preventDefault();
+      send({ type: "konfolio-preview-key", key: event.key });
+    };
+    let touchStart: { x: number; y: number } | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      touchStart = event.touches.length === 1 && !isTextEntry(event.target)
+        ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      const start = touchStart;
+      touchStart = null;
+      const touch = event.changedTouches[0];
+      if (!start || !touch) return;
+      const dy = start.y - touch.clientY;
+      if (Math.abs(dy) >= 50 && Math.abs(dy) > Math.abs(start.x - touch.clientX)) {
+        send({ type: "konfolio-preview-swipe", dir: Math.sign(dy) });
+      }
+    };
+    const onTouchCancel = () => { touchStart = null; };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchCancel);
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, []);
+
   if (!payload) return null;
 
   return (
