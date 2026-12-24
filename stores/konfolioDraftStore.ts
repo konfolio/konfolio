@@ -99,6 +99,7 @@ export const useKonfolioDraftStore = create<State>()(
 
       // Loading a draft (from the server or a fresh create) starts a clean history
       setDraft: (id, draft) => {
+        if (lastEdit?.id === id) lastEdit = null
         set((s) => {
           const { [id]: _drop, ...restHistory } = s.historyById
           return {
@@ -168,6 +169,7 @@ export const useKonfolioDraftStore = create<State>()(
       },
 
       deleteDraft: (id) => {
+        if (lastEdit?.id === id) lastEdit = null
         set((s) => {
           const nextDrafts = { ...s.draftsById }
           delete nextDrafts[id]
@@ -228,6 +230,7 @@ export const useKonfolioDraftStore = create<State>()(
       },
 
       clearHistory: (id) => {
+        if (lastEdit?.id === id) lastEdit = null
         set((s) => {
           const nextHistory = { ...s.historyById }
           delete nextHistory[id]

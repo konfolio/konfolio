@@ -285,8 +285,8 @@ export async function GET(
       konfolio: {
         id: snapshot?.id ?? liveKonfolio?.id ?? null,
         template: snapshot?.template ?? liveKonfolio?.template ?? null,
-        thumbnailUrl: snapshot?.thumbnail_url ?? liveKonfolio?.thumbnail_url ?? null,
-        thumbnail_url: snapshot?.thumbnail_url ?? liveKonfolio?.thumbnail_url ?? null,
+        thumbnailUrl: snapshot ? snapshot.thumbnail_url ?? null : liveKonfolio?.thumbnail_url ?? null,
+        thumbnail_url: snapshot ? snapshot.thumbnail_url ?? null : liveKonfolio?.thumbnail_url ?? null,
         // The "Open Konfolio" link always goes to the live page (and keeps working if the URL changed)
         portfolioSlug: liveKonfolio?.portfolio_slug ?? snapshot?.portfolio_slug ?? null,
         portfolio_slug: liveKonfolio?.portfolio_slug ?? snapshot?.portfolio_slug ?? null,

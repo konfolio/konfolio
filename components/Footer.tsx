@@ -54,7 +54,7 @@ export default function Footer() {
 
           {/* Vertical nav buttons */}
           <div className="w-full flex flex-col items-center gap-[25px]">
-            <a href="#" className={footerLink}>
+            <a href="/explore" className={footerLink}>
               Explore
             </a>
 
@@ -95,7 +95,7 @@ export default function Footer() {
                   konfolio
                 </Link>
 
-                <a href="#" className={`${footerLink} no-shift`} data-text="Explore">
+                <a href="/explore" className={`${footerLink} no-shift`} data-text="Explore">
                   Explore
                 </a>
                 <a href={supportEmail} className={`${footerLink} no-shift`} data-text="Support">

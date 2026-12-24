@@ -357,10 +357,10 @@ function Hero() {
                 </p>
 
                 <div className="hero-cta">
-                    <a href="#reviewers" className="btn btn-primary">
+                    <a href="/onboarding/audience" className="btn btn-primary">
                         Ready to make my form <span aria-hidden="true">→</span>
                     </a>
-                    <a href="#how" className="btn btn-dark">
+                    <a href="/onboarding/audience" className="btn btn-dark">
                         Make my Konfolio
                     </a>
                 </div>
@@ -845,10 +845,10 @@ function FinalCta() {
                             you can find the right person just like that.
                         </p>
                         <div className="cta-actions">
-                            <a href="#reviewers" className="btn btn-primary">
+                            <a href="/onboarding/audience" className="btn btn-primary">
                                 Ready to make my form <span aria-hidden="true">→</span>
                             </a>
-                            <a href="#how" className="btn btn-dark">
+                            <a href="/onboarding/audience" className="btn btn-dark">
                                 Make my Konfolio
                             </a>
                         </div>

@@ -15,7 +15,10 @@ export default function HomeNavShell() {
         set();
         const observer = new ResizeObserver(set);
         observer.observe(el);
-        return () => observer.disconnect();
+        return () => {
+            observer.disconnect();
+            document.documentElement.style.removeProperty("--home-nav-h");
+        };
     }, []);
 
     return (

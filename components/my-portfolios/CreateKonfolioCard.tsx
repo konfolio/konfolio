@@ -241,7 +241,7 @@ export default function CreateKonfolioCard({
   return (
     <>
       <section
-        className="relative flex h-[707px] max-h-[calc(100vh-40px)] w-[1102px] max-w-[calc(100vw-40px)] flex-col items-center gap-[30px] overflow-hidden rounded-[15px] bg-white px-[70px] pt-[50px] pb-[20px] shadow-[4px_4px_15px_rgba(0,0,0,0.1)]"
+        className="relative flex h-[707px] max-h-[calc(100vh-40px)] w-[1102px] max-w-[calc(100vw-40px)] flex-col items-center gap-[30px] overflow-hidden rounded-[15px] bg-white px-[20px] sm:px-[40px] lg:px-[70px] pt-[50px] pb-[20px] shadow-[4px_4px_15px_rgba(0,0,0,0.1)]"
       >
         {onClose ? (
           <button
@@ -286,7 +286,7 @@ export default function CreateKonfolioCard({
                 onMouseDown={(e) => e.preventDefault()}
                 className="absolute left-1/2 top-full z-50 w-[166px] -translate-x-1/2 pt-[14px]"
               >
-                <InfoPopover open text={infoText} onClose={() => setInfoOpen(false)} width={166} />
+                <InfoPopover open text={infoText} onClose={() => setInfoOpen(false)} />
               </div>
             ) : null}
           </div>
@@ -319,12 +319,12 @@ export default function CreateKonfolioCard({
               />
             ))}
 
-            <TemplateCodeCard
+            {onUseTemplateCode ? <TemplateCodeCard
               value={templateCode}
               onChange={setTemplateCode}
               onSubmit={() => onUseTemplateCode?.(templateCode.trim())}
               disabled={effectiveDisabled}
-            />
+            /> : null}
           </div>
         </div>
       </section>

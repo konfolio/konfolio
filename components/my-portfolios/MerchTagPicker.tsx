@@ -114,6 +114,8 @@ export default function MerchTagPicker({
 
   const dropdownRef = useRef<HTMLDivElement | null>(null)
   const [dropdownMaxH, setDropdownMaxH] = useState<number | null>(null)
+  const [dropdownOffset, setDropdownOffset] = useState({ x: 0, y: 0 })
+  const [dropdownAbove, setDropdownAbove] = useState(false)
   const rowRef = useRef<HTMLDivElement | null>(null)
   // Tag just added, so it can be undone if it doesn't fit on the line
   const pendingAddRef = useRef<string | null>(null)
@@ -268,10 +270,10 @@ export default function MerchTagPicker({
         ref={dropdownRef}
         data-merch-dropdown
         className="relative z-[70] flex w-[276px] flex-col rounded-[15px] bg-white p-[10px] shadow-[5px_5px_25px_rgba(0,0,0,0.05)]"
-        style={dropdownMaxH ? { maxHeight: dropdownMaxH } : undefined}
+        style={{ maxHeight: dropdownMaxH ?? DROPDOWN_MAX_H, transform: "translate(" + dropdownOffset.x + "px, " + dropdownOffset.y + "px)" }}
       >
         <div
-          className="absolute left-1/2 -translate-x-1/2 top-[-6px] z-[80] pointer-events-none"
+          className={"absolute left-1/2 -translate-x-1/2 z-[80] pointer-events-none " + (dropdownAbove ? "bottom-[-6px] rotate-180" : "top-[-6px]")}
           style={arrowX !== null ? { left: arrowX } : undefined}
         >
           <PopoverArrow className="w-[27px] h-[8px] block" />
@@ -441,26 +443,48 @@ export default function MerchTagPicker({
     return () => clearTimeout(t)
   }, [hint])
 
-  // Keep the dropdown inside the window: cap its height to the space below it
+  // Flip above the trigger when needed, and keep both axes inside the viewport.
   useLayoutEffect(() => {
     if (!open) return
-
     const measure = () => {
       const el = dropdownRef.current
-      if (!el) return
-      const top = el.getBoundingClientRect().top
-      const room = window.innerHeight - top - VIEWPORT_MARGIN
-      setDropdownMaxH(Math.max(160, Math.min(DROPDOWN_MAX_H, room)))
+      const trigger = plusBtnRef.current
+      if (!el || !trigger) return
+      const rect = el.getBoundingClientRect()
+      const button = trigger.getBoundingClientRect()
+      const gap = 10
+      const below = Math.max(0, window.innerHeight - button.bottom - gap - VIEWPORT_MARGIN)
+      const above = Math.max(0, button.top - gap - VIEWPORT_MARGIN)
+      const flip = below < 160 && above > below
+      const cap = Math.min(DROPDOWN_MAX_H, flip ? above : below)
+      const height = Math.min(rect.height, cap)
+      const targetTop = flip ? button.top - gap - height : button.bottom + gap
+      const targetLeft = Math.max(VIEWPORT_MARGIN, Math.min(
+        button.left + button.width / 2 - rect.width / 2,
+        window.innerWidth - VIEWPORT_MARGIN - rect.width,
+      ))
+      const next = {
+        x: targetLeft - (rect.left - dropdownOffset.x),
+        y: targetTop - (rect.top - dropdownOffset.y),
+      }
+      setDropdownAbove(flip)
+      setDropdownMaxH(cap)
+      setArrowX(Math.max(14, Math.min(rect.width - 14, button.left + button.width / 2 - targetLeft)))
+      setDropdownOffset((current) =>
+        Math.abs(current.x - next.x) < 0.5 && Math.abs(current.y - next.y) < 0.5 ? current : next,
+      )
     }
-
     measure()
+    const observer = new ResizeObserver(measure)
+    if (dropdownRef.current) observer.observe(dropdownRef.current)
     window.addEventListener("resize", measure)
     window.addEventListener("scroll", measure, true)
     return () => {
+      observer.disconnect()
       window.removeEventListener("resize", measure)
       window.removeEventListener("scroll", measure, true)
     }
-  }, [open, anchor, selected.length])
+  }, [open, anchor, selected.length, dropdownOffset.x, dropdownOffset.y, dropdownMaxH])
 
   if (layout === "inlineLeft") {
     const TagChip = (label: string) => (
