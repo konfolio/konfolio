@@ -64,9 +64,10 @@ type CheckboxProps = {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
+  className?: string;
 };
 
-export function Checkbox({ checked, onChange, label }: CheckboxProps) {
+export function Checkbox({ checked, onChange, label, className = "" }: CheckboxProps) {
   return (
     <button
       type="button"
@@ -76,7 +77,7 @@ export function Checkbox({ checked, onChange, label }: CheckboxProps) {
       onClick={() => onChange(!checked)}
       className={`flex size-5 items-center justify-center rounded-[5px] ${
         checked ? "bg-black" : "border border-[#999999] bg-white"
-      }`}
+      } ${className}`}
     >
       {checked && (
         <svg viewBox="0 0 16 16" className="size-3.5 text-white" fill="none" stroke="currentColor"

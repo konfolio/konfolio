@@ -25,6 +25,7 @@ import {
 import ThreeDotsIcon from "@/components/icons/ThreeDotsIcon";
 import PlusIcon from "@/components/icons/PlusIcon";
 import ArrowDown from "@/components/icons/ArrowDown";
+import { Checkbox } from "@/components/checkout/ui";
 
 import StatusSelect, {
   customStatusPresets,
@@ -263,6 +264,8 @@ const thHover =
 /** Column ⋯ menu, right-aligned under the ⋯ button */
 const menuPanel =
   "absolute right-[12px] top-[33px] z-40 w-[190px] rounded-xl bg-white p-1 text-left font-normal shadow-[0_4px_25px_rgba(0,0,0,0.08)]";
+const selectedTint =
+  "![background-image:linear-gradient(#EDEDED,#EDEDED)]";
 const menuItem =
   "flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:hover:bg-transparent";
 
@@ -348,6 +351,48 @@ export function columnsOnForm(cols: ColumnConfig[], fields: Field[]): ColumnConf
   });
 }
 
+/** Shows its number (or "#"), and swaps to a checkbox on hover, keyboard focus or while selecting */
+function NumCheckbox({
+  show,
+  checked,
+  onChange,
+  label,
+  children,
+}: {
+  show: boolean;
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <span className="group/swap relative inline-grid h-5 min-w-[20px] place-items-center">
+      <span
+        className={
+          show
+            ? "invisible"
+            : "group-hover/num:invisible group-has-[:focus-visible]/swap:invisible"
+        }
+      >
+        {children}
+      </span>
+      <span
+        className={`absolute inset-0 grid place-items-center ${show
+          ? ""
+          : "opacity-0 group-hover/num:opacity-100 group-has-[:focus-visible]/swap:opacity-100"
+          }`}
+      >
+        <Checkbox
+          checked={checked}
+          onChange={onChange}
+          label={label}
+          className={`!size-[15px] [&>svg]:!size-[11px] ${checked ? "!bg-[#737373]" : "!border-[1.5px] !border-[#737373]"}`}
+        />
+      </span>
+    </span>
+  );
+}
+
 export default function ApplicationsTable({
   formId,
   apps,
@@ -363,6 +408,7 @@ export default function ApplicationsTable({
   onNotesChange,
   addToTabs = [],
   onAddToTab,
+  tabId,
 }: {
   formId: string;
   apps: AppRow[];
@@ -372,12 +418,13 @@ export default function ApplicationsTable({
   updatingId: string | null;
   onStatusChange: (id: string, status: string) => void;
   onSelectApplicant: (app: AppRow) => void;
-  onDelete: (id: string) => void;
+  onDelete: (ids: string[]) => void;
   onHistory?: (entry: HistoryEntryInput) => void;
   viewOnly?: boolean;
   onNotesChange?: (id: string, notes: string) => void;
   addToTabs?: ApplicationTab[];
-  onAddToTab?: (tabId: string, appId: string) => void;
+  onAddToTab?: (tabId: string, appIds: string[]) => void;
+  tabId?: string;
 }) {
   // ---- Column configuration (built-in / question / notes / dropdown / divider columns) ----
   const [columns, setColumns] = useState<ColumnConfig[]>([]);
@@ -476,6 +523,7 @@ export default function ApplicationsTable({
   const [editingLabel, setEditingLabel] = useState("");
 
   const [rowMenuOpenId, setRowMenuOpenId] = useState<string | null>(null);
+  const [rowMenuPos, setRowMenuPos] = useState<{ left: number; top: number } | null>(null);
   const rowMenuRef = useRef<HTMLDivElement | null>(null);
   useClickOutside(rowMenuRef, () => setRowMenuOpenId(null), {
     enabled: rowMenuOpenId !== null,
@@ -622,22 +670,26 @@ export default function ApplicationsTable({
     });
   }
 
-  function setRowHighlight(appId: string, colorKey: string | null) {
+  function setRowHighlight(appIds: string[], colorKey: string | null) {
     record();
     setRowHighlights((prev) => {
       const next = { ...prev };
-      if (colorKey) next[appId] = colorKey;
-      else delete next[appId];
+      for (const id of appIds) {
+        if (colorKey) next[id] = colorKey;
+        else delete next[id];
+      }
       return next;
     });
   }
 
-  function setRowHidden(appId: string, hidden: boolean) {
+  function setRowHidden(appIds: string[], hidden: boolean) {
     record();
     setHiddenRowIds((prev) => {
       const next = { ...prev };
-      if (hidden) next[appId] = true;
-      else delete next[appId];
+      for (const id of appIds) {
+        if (hidden) next[id] = true;
+        else delete next[id];
+      }
       return next;
     });
   }
@@ -680,12 +732,11 @@ export default function ApplicationsTable({
     return () => window.removeEventListener(COLUMNS_SYNC_EVENT, onSync);
   }, [valuesStorageKey]);
 
-  function handleDelete(id: string) {
+  function handleDelete(ids: string[]) {
     setRowMenuOpenId(null);
-    if (!window.confirm("Delete this application? This can't be undone.")) {
-      return;
-    }
-    onDelete(id);
+    const what = ids.length === 1 ? "this application" : `these ${ids.length} applications`;
+    if (!window.confirm(`Delete ${what}? This can't be undone.`)) return;
+    onDelete(ids);
   }
 
   // Where the pointer went down, to tell a click from a drag-to-select
@@ -1150,6 +1201,46 @@ export default function ApplicationsTable({
   );
   const hiddenRowCount = apps.filter((a) => hiddenRowIds[a.id]).length;
 
+  // ---- Row selection ----
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selectionTabId, setSelectionTabId] = useState(tabId);
+  if (selectionTabId !== tabId) {
+    setSelectionTabId(tabId);
+    setSelectedIds(new Set());
+  }
+
+  // Only rows on screen count, so filtered-out or deleted rows are never included
+  const selectedApps = visibleApps.filter((a) => selectedIds.has(a.id));
+  const selecting = selectedApps.length > 0;
+  const allSelected = selecting && selectedApps.length === visibleApps.length;
+
+  const tabIdRef = useRef(tabId);
+  useLayoutEffect(() => {
+    tabIdRef.current = tabId;
+  });
+
+  /** Changes the selection and adds it to undo history */
+  function changeSelection(next: Set<string>) {
+    const before = selectedIds;
+    // Don't bring back a selection from a different tab
+    const apply = (ids: Set<string>) => {
+      if (tabIdRef.current === tabId) setSelectedIds(ids);
+    };
+    setSelectedIds(next);
+    onHistory?.({ undo: () => apply(before), redo: () => apply(next) });
+  }
+
+  function toggleRowSelected(id: string) {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    changeSelection(next);
+  }
+
+  function toggleAllSelected() {
+    changeSelection(allSelected ? new Set() : new Set(visibleApps.map((a) => a.id)));
+  }
+
   // Nothing left hidden: leave "show hidden rows" so the next hide actually hides
   if (showHiddenRows && hiddenRowCount === 0) {
     setShowHiddenRows(false);
@@ -1242,7 +1333,7 @@ export default function ApplicationsTable({
         )}
 
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[15px] rounded-tl-none group-data-[overflow=true]/tabs:rounded-tr-none bg-white shadow-[2px_4px_25px_rgba(165,165,165,0.2)]">
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-h-0 flex-1 overflow-auto" onScroll={() => { if (rowMenuPos) setRowMenuOpenId(null); }} >
             <table
               ref={tableRef}
               className={`table-fixed border-separate border-spacing-0 text-[14px] ${resizing ? "[&_th]:!rounded-none [&_th]:![background-image:none]" : ""
@@ -1261,9 +1352,20 @@ export default function ApplicationsTable({
 
               <thead className="sticky top-0 z-20 whitespace-nowrap">
                 <tr className="h-[40px] bg-[#F7F7F7] text-[#262626]">
-                  <th className={`sticky left-0 z-30 h-[40px] bg-[#F7F7F7] px-2 text-center font-normal text-[#A5A5A5] ${thHover}`}>
+                  <th className={`group/num sticky left-0 z-30 h-[40px] bg-[#F7F7F7] px-2 text-center font-normal text-[#A5A5A5] ${thHover}`}>
                     <div data-num-cell className="inline-flex w-max items-center gap-[6px]">
-                      <span>#</span>
+                      {visibleApps.length > 0 ? (
+                        <NumCheckbox
+                          show={selecting}
+                          checked={allSelected}
+                          onChange={toggleAllSelected}
+                          label="Select all rows"
+                        >
+                          #
+                        </NumCheckbox>
+                      ) : (
+                        <span>#</span>
+                      )}
                       {hiddenRowCount > 0 && (
                         <button
                           type="button"
@@ -1640,6 +1742,9 @@ export default function ApplicationsTable({
                   const highlightKey = rowHighlights[a.id];
                   const highlight = HIGHLIGHT_COLORS.find((h) => h.key === highlightKey);
                   const isHidden = Boolean(hiddenRowIds[a.id]);
+                  const isSelected = selectedIds.has(a.id);
+                  const menuIds = isSelected ? selectedApps.map((s) => s.id) : [a.id];
+                  const menuCount = menuIds.length;
 
                   return (
                     <tr
@@ -1648,22 +1753,41 @@ export default function ApplicationsTable({
                         rowPointerDown.current = { x: e.clientX, y: e.clientY };
                       }}
                       onClick={(e) => handleRowClick(e, a)}
+                      onContextMenu={(e) => {
+                        const inTextBox = (e.target as HTMLElement).closest("input, textarea");
+                        if (!isSelected || inTextBox) return;
+                        e.preventDefault();
+                        setHighlightSubmenuOpen(false);
+                        // Keep the menu on screen
+                        setRowMenuPos({
+                          left: Math.max(8, Math.min(e.clientX, window.innerWidth - 208)),
+                          top: Math.max(8, Math.min(e.clientY, window.innerHeight - 380)),
+                        });
+                        setRowMenuOpenId(a.id);
+                      }}
                       style={highlight ? { backgroundColor: highlight.tint } : undefined}
-                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
+                      className={`group/row cursor-default ${idx % 2 === 0 ? "bg-white" : "bg-[#F7F7F7]"} ${isSelected && !highlight ? selectedTint : ""} hover:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] active:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${isHidden ? "[&>td:not(:first-child):not(:last-child)]:opacity-50" : ""
                         }`}
                     >
-                      <td className="sticky left-0 z-10 bg-inherit px-2 py-2 text-center text-black/40 group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))]">
+                      <td onClick={(e) => e.stopPropagation()} className={`group/num sticky left-0 z-10 bg-inherit px-2 py-2 text-center text-black/40 group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${isSelected && !highlight ? selectedTint : ""}`}>
                         <span
                           data-num-cell
                           className={`inline-flex w-max items-center gap-[6px] tabular-nums ${isHidden ? "opacity-50" : ""}`}
                         >
-                          {idx + 1}
+                          <NumCheckbox
+                            show={selecting}
+                            checked={isSelected}
+                            onChange={() => toggleRowSelected(a.id)}
+                            label={`Select row ${idx + 1}`}
+                          >
+                            {idx + 1}
+                          </NumCheckbox>
                           {isHidden && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation(); // don't open the drawer
-                                setRowHidden(a.id, false);
+                                setRowHidden([a.id], false);
                               }}
                               aria-label={`Unhide row ${idx + 1}`}
                               title="Unhide"
@@ -1848,8 +1972,7 @@ export default function ApplicationsTable({
                       )}
 
                       <td
-                        className={`sticky right-0 bg-inherit px-2 py-2 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${rowMenuOpenId === a.id ? "z-30" : "z-10"
-                          }`}
+                        className={`sticky right-0 bg-inherit px-2 py-2 text-right group-hover/row:[background-image:linear-gradient(rgba(0,0,0,0.02),rgba(0,0,0,0.02))] group-active/row:[background-image:linear-gradient(rgba(0,0,0,0.04),rgba(0,0,0,0.04))] ${rowMenuOpenId === a.id ? "z-30" : "z-10"} ${isSelected && !highlight ? selectedTint : ""}`}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
@@ -1857,6 +1980,7 @@ export default function ApplicationsTable({
                           aria-label="More actions"
                           onClick={() => {
                             setHighlightSubmenuOpen(false);
+                            setRowMenuPos(null);
                             setRowMenuOpenId((prev) => (prev === a.id ? null : a.id));
                           }}
                         >
@@ -1866,7 +1990,9 @@ export default function ApplicationsTable({
                         {rowMenuOpenId === a.id && (
                           <div
                             ref={rowMenuRef}
-                            className="absolute right-2 top-[44px] z-40 w-[200px] rounded-xl border border-zinc-200 bg-white p-1 text-left shadow-lg"
+                            style={rowMenuPos ?? undefined}
+                            onContextMenu={(e) => e.stopPropagation()}
+                            className={`${rowMenuPos ? "fixed" : "absolute right-2 top-[44px]"} z-40 w-[200px] rounded-xl border border-zinc-200 bg-white p-1 text-left shadow-lg`}
                           >
                             {publicKonfolioHref ? (
                               <Link
@@ -1893,7 +2019,7 @@ export default function ApplicationsTable({
                             >
                               <span className="flex items-center gap-2">
                                 <Highlighter size={14} className="shrink-0 text-black/40" />
-                                Highlight
+                                {menuCount > 1 ? `Highlight ${menuCount} rows` : "Highlight"}
                               </span>
                               <ArrowDown
                                 className={`shrink-0 text-black/40 transition-transform ${highlightSubmenuOpen ? "rotate-180" : ""
@@ -1907,7 +2033,7 @@ export default function ApplicationsTable({
                                     key={h.key}
                                     type="button"
                                     onClick={() => {
-                                      setRowHighlight(a.id, h.key);
+                                      setRowHighlight(menuIds, h.key);
                                       setRowMenuOpenId(null);
                                     }}
                                     className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 pl-6 text-left text-sm text-zinc-700 hover:bg-zinc-50"
@@ -1925,7 +2051,7 @@ export default function ApplicationsTable({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setRowHighlight(a.id, null);
+                                    setRowHighlight(menuIds, null);
                                     setRowMenuOpenId(null);
                                   }}
                                   className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 pl-6 text-left text-sm text-zinc-700 hover:bg-zinc-50"
@@ -1939,7 +2065,7 @@ export default function ApplicationsTable({
                             <button
                               type="button"
                               onClick={() => {
-                                setRowHidden(a.id, !isHidden);
+                                setRowHidden(menuIds, !isHidden);
                                 setRowMenuOpenId(null);
                               }}
                               className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
@@ -1950,12 +2076,14 @@ export default function ApplicationsTable({
                                 <EyeOff size={14} className="shrink-0 text-black/40" />
                               )}
                               {isHidden ? "Unhide" : "Hide"}
+                              {menuCount > 1 && ` ${menuCount} rows`}
                             </button>
 
                             {onAddToTab && addToTabs.length > 0 && (
                               <div className="max-h-[180px] overflow-y-auto">
                                 {addToTabs.map((t) => {
-                                  const added = Array.isArray(t.appIds) && t.appIds.includes(a.id);
+                                  const inTab = new Set(Array.isArray(t.appIds) ? t.appIds : []);
+                                  const added = menuIds.every((id) => inTab.has(id));
                                   return (
                                     <button
                                       key={t.id}
@@ -1963,15 +2091,15 @@ export default function ApplicationsTable({
                                       disabled={viewOnly || added}
                                       title={t.name}
                                       onClick={() => {
-                                        onAddToTab(t.id, a.id);
+                                        onAddToTab(t.id, menuIds);
                                         setRowMenuOpenId(null);
-                                        showCopyToast(`Added to ${t.name}`);
+                                        showCopyToast(menuCount > 1 ? `Added ${menuCount} applications to ${t.name}` : `Added to ${t.name}`,);
                                       }}
                                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:hover:bg-transparent"
                                     >
                                       <CornerDownRight size={14} className="shrink-0 text-black/40" />
                                       <span className="truncate">
-                                        {added ? `Added to ${t.name}` : `Add to ${t.name}`}
+                                        {added ? `Added to ${t.name}` : `Add ${menuCount > 1 ? `${menuCount} ` : ""}to ${t.name}`}
                                       </span>
                                     </button>
                                   );
@@ -1984,11 +2112,11 @@ export default function ApplicationsTable({
                             <button
                               type="button"
                               disabled={viewOnly}
-                              onClick={() => handleDelete(a.id)}
+                              onClick={() => handleDelete(menuIds)}
                               className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:hover:bg-transparent"
                             >
                               <Trash2 size={14} className="shrink-0" />
-                              Delete application
+                              {menuCount > 1 ? `Delete ${menuCount} applications` : "Delete application"}
                             </button>
                           </div>
                         )}

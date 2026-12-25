@@ -80,12 +80,13 @@ export default function OrganizerFormPage() {
     (t) => t.id !== activeTab.id && !t.hidden && t.appIds !== "all",
   );
 
-  function addToTab(tabId: string, appId: string) {
+  function addToTab(tabId: string, appIds: string[]) {
     const tab = tabControls.tabs.find((t) => t.id === tabId);
     if (!tab || tab.appIds === "all") return;
     const ids = tab.appIds ?? [];
-    if (ids.includes(appId)) return;
-    tabControls.update(tabId, { appIds: [...ids, appId] });
+    const missing = appIds.filter((id) => !ids.includes(id));
+    if (missing.length === 0) return;
+    tabControls.update(tabId, { appIds: [...ids, ...missing] });
   }
 
   async function load() {
@@ -188,18 +189,37 @@ export default function OrganizerFormPage() {
     );
   }
 
-  async function deleteApplication(id: string) {
+  /** Removes them right away; any that fail to delete are put back */
+  async function deleteApplications(ids: string[]) {
     const previousApps = apps;
-    if (selectedApp?.id === id) setSelectedApp(null);
-    setApps((prev) => prev.filter((a) => a.id !== id));
+    const removing = new Set(ids);
+    if (selectedApp && removing.has(selectedApp.id)) setSelectedApp(null);
+    setErrorMsg(null);
+    setApps((prev) => prev.filter((a) => !removing.has(a.id)));
 
-    const res = await fetch(`/api/applications/${id}`, { method: "DELETE" });
+    const failed = new Set<string>();
+    let reason: string | undefined;
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const res = await fetch(`/api/applications/${id}`, { method: "DELETE" });
+          if (res.ok) return;
+          const json = await res.json().catch(() => ({}));
+          reason ??= json?.error;
+        } catch {
+          // network error: counted as failed below
+        }
+        failed.add(id);
+      }),
+    );
 
-    if (!res.ok) {
-      const json = await res.json().catch(() => ({}));
-      setApps(previousApps);
-      setErrorMsg(json?.error ?? "Failed to delete application");
-    }
+    if (failed.size === 0) return;
+    setApps((prev) => [...prev, ...previousApps.filter((a) => failed.has(a.id))]);
+    setErrorMsg(
+      ids.length === 1
+        ? (reason ?? "Failed to delete application")
+        : `Couldn't delete ${failed.size} of ${ids.length} applications${reason ? `: ${reason}` : ""}`,
+    );
   }
 
   // "Earliest Notice Date" filter only makes sense on forms that actually
@@ -258,9 +278,8 @@ export default function OrganizerFormPage() {
     }
 
     if (locationFilter.length > 0) {
-      result = result.filter(
-        (a) =>
-          a.applicant.location && locationFilter.includes(a.applicant.location),
+      result = result.filter((a) =>
+        locationFilter.includes(a.applicant.location?.trim() ?? ""),
       );
     }
 
@@ -393,10 +412,11 @@ export default function OrganizerFormPage() {
               updatingId={updatingId}
               onStatusChange={changeStatus}
               onSelectApplicant={setSelectedApp}
-              onDelete={deleteApplication}
+              onDelete={deleteApplications}
               onHistory={undoHistory.push}
               onNotesChange={changeNotes}
               viewOnly={viewOnly}
+              tabId={activeTab.id}
             />
           </div>
         </div>
