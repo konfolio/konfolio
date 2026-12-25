@@ -9,6 +9,7 @@ import {
   Copy,
   ChevronsLeftRightEllipsis,
   CopyPlus,
+  CornerDownRight,
   Eye,
   EyeOff,
   ExternalLink,
@@ -50,6 +51,7 @@ import {
   linkHref,
   OpenLinkButton,
 } from "./tableCells";
+import type { ApplicationTab } from "@/hooks/useApplicationTabs";
 
 // Kept so older imports from "./ApplicationsTable" keep working
 export { formatTimeSubmitted, linkHref, OpenLinkButton } from "./tableCells";
@@ -65,7 +67,7 @@ export type Field = {
   page?: number | null;
 };
 
-export type StatusFilter = "pending" | "accepted" | "rejected" | "all";
+export type StatusFilter = string;
 export type Order = "time_submitted" | "alphabetical";
 
 export type AppRow = {
@@ -260,7 +262,7 @@ const thHover =
 
 /** Column ⋯ menu, right-aligned under the ⋯ button */
 const menuPanel =
-  "absolute right-[12px] top-[36px] z-40 w-[190px] rounded-xl bg-white p-1 text-left font-normal shadow-[0_4px_25px_rgba(0,0,0,0.08)]";
+  "absolute right-[12px] top-[33px] z-40 w-[190px] rounded-xl bg-white p-1 text-left font-normal shadow-[0_4px_25px_rgba(0,0,0,0.08)]";
 const menuItem =
   "flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:hover:bg-transparent";
 
@@ -359,6 +361,8 @@ export default function ApplicationsTable({
   onHistory,
   viewOnly = false,
   onNotesChange,
+  addToTabs = [],
+  onAddToTab,
 }: {
   formId: string;
   apps: AppRow[];
@@ -372,6 +376,8 @@ export default function ApplicationsTable({
   onHistory?: (entry: HistoryEntryInput) => void;
   viewOnly?: boolean;
   onNotesChange?: (id: string, notes: string) => void;
+  addToTabs?: ApplicationTab[];
+  onAddToTab?: (tabId: string, appId: string) => void;
 }) {
   // ---- Column configuration (built-in / question / notes / dropdown / divider columns) ----
   const [columns, setColumns] = useState<ColumnConfig[]>([]);
@@ -1235,7 +1241,7 @@ export default function ApplicationsTable({
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[15px] bg-white shadow-[2px_4px_25px_rgba(165,165,165,0.2)]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[15px] rounded-tl-none group-data-[overflow=true]/tabs:rounded-tr-none bg-white shadow-[2px_4px_25px_rgba(165,165,165,0.2)]">
           <div className="min-h-0 flex-1 overflow-auto">
             <table
               ref={tableRef}
@@ -1254,8 +1260,8 @@ export default function ApplicationsTable({
               </colgroup>
 
               <thead className="sticky top-0 z-20 whitespace-nowrap">
-                <tr className="h-[45px] bg-[#F7F7F7] text-[#262626]">
-                  <th className={`sticky left-0 z-30 h-[45px] bg-[#F7F7F7] px-2 text-center font-normal text-[#A5A5A5] ${thHover}`}>
+                <tr className="h-[40px] bg-[#F7F7F7] text-[#262626]">
+                  <th className={`sticky left-0 z-30 h-[40px] bg-[#F7F7F7] px-2 text-center font-normal text-[#A5A5A5] ${thHover}`}>
                     <div data-num-cell className="inline-flex w-max items-center gap-[6px]">
                       <span>#</span>
                       {hiddenRowCount > 0 && (
@@ -1276,7 +1282,7 @@ export default function ApplicationsTable({
                     </div>
                   </th>
                   {timeHidden ? (
-                    <th className={`h-[45px] px-0 text-center ${thHover}`}>
+                    <th className={`h-[40px] px-0 text-center ${thHover}`}>
                       <button
                         type="button"
                         aria-label="Show column Time Submitted"
@@ -1288,7 +1294,7 @@ export default function ApplicationsTable({
                       </button>
                     </th>
                   ) : (
-                    <th className={`group/th relative h-[45px] px-2 text-left font-normal ${thHover}`}>
+                    <th className={`group/th relative h-[40px] px-2 text-left font-normal ${thHover}`}>
                       <div
                         className={`flex min-w-0 items-center ${columnMenuOpenId === "time" ? "pr-[26px]" : "group-hover/th:pr-[26px]"
                           }`}
@@ -1313,7 +1319,7 @@ export default function ApplicationsTable({
                   {shownColumns.map((c, colIndex) => {
                     if (c.hidden) {
                       return (
-                        <th key={c.id} className={`h-[45px] px-0 text-center ${thHover}`}>
+                        <th key={c.id} className={`h-[40px] px-0 text-center ${thHover}`}>
                           <button
                             type="button"
                             aria-label={`Show column ${c.label || "divider"}`}
@@ -1332,7 +1338,7 @@ export default function ApplicationsTable({
                     return (
                       <th
                         key={c.id}
-                        className={`group/th relative h-[45px] text-left font-normal ${thHover} ${c.kind === "divider" ? "group px-[10px]" : "px-2"
+                        className={`group/th relative h-[40px] text-left font-normal ${thHover} ${c.kind === "divider" ? "group px-[10px]" : "px-2"
                           }`}
                       >
                         {c.kind === "divider" ? (
@@ -1377,7 +1383,7 @@ export default function ApplicationsTable({
                               className={menuItem}
                             >
                               <Pencil size={14} className="shrink-0 text-black/40" />
-                              Edit Name
+                              Rename
                             </button>
                             <button
                               type="button"
@@ -1491,7 +1497,7 @@ export default function ApplicationsTable({
                     );
                   })}
 
-                  <th className={`sticky right-0 z-30 h-[45px] bg-[#F7F7F7] px-2 text-center ${thHover}`}>
+                  <th className={`sticky right-0 z-30 h-[40px] bg-[#F7F7F7] px-2 text-center ${thHover}`}>
                     {!viewOnly && (
                       <button
                         className="mx-auto flex h-8 w-8 items-center justify-center rounded-full text-[#262626] hover:bg-black/5"
@@ -1505,7 +1511,7 @@ export default function ApplicationsTable({
                     {columnPickerOpen && !viewOnly && (
                       <div
                         ref={columnPickerRef}
-                        className="absolute right-0 top-[40px] z-40 w-[240px] rounded-xl border border-zinc-200 bg-white p-2 text-left font-normal shadow-lg"
+                        className="absolute right-0 top-[38px] z-40 w-[240px] rounded-xl border border-zinc-200 bg-white p-2 text-left font-normal shadow-lg"
                       >
                         {/* Hidden columns (only when something is hidden) */}
                         {(timeHidden || hiddenColumns.length > 0) && (
@@ -1945,6 +1951,33 @@ export default function ApplicationsTable({
                               )}
                               {isHidden ? "Unhide" : "Hide"}
                             </button>
+
+                            {onAddToTab && addToTabs.length > 0 && (
+                              <div className="max-h-[180px] overflow-y-auto">
+                                {addToTabs.map((t) => {
+                                  const added = Array.isArray(t.appIds) && t.appIds.includes(a.id);
+                                  return (
+                                    <button
+                                      key={t.id}
+                                      type="button"
+                                      disabled={viewOnly || added}
+                                      title={t.name}
+                                      onClick={() => {
+                                        onAddToTab(t.id, a.id);
+                                        setRowMenuOpenId(null);
+                                        showCopyToast(`Added to ${t.name}`);
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:hover:bg-transparent"
+                                    >
+                                      <CornerDownRight size={14} className="shrink-0 text-black/40" />
+                                      <span className="truncate">
+                                        {added ? `Added to ${t.name}` : `Add to ${t.name}`}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
 
                             <div className="my-1 border-t border-zinc-100" />
 

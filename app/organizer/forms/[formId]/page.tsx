@@ -9,6 +9,9 @@ import ApplicationsTable, {
   Order,
   StatusFilter,
 } from "@/components/organizer/ApplicationsTable";
+import ApplicationTabs from "@/components/organizer/ApplicationTabs";
+import TabSetup from "@/components/organizer/TabSetup";
+import useApplicationTabs, { appsInTab } from "@/hooks/useApplicationTabs";
 import ApplicationDrawer from "@/components/organizer/ApplicationDrawer";
 import OrganizerFormHeader, { type PortfolioHeaderControls } from "@/components/organizer/OrganizerFormHeader";
 import useUndoHistory from "@/hooks/useUndoHistory";
@@ -23,10 +26,10 @@ export default function OrganizerFormPage() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [tabsOverflow, setTabsOverflow] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [order, setOrder] = useState<Order>("time_submitted");
   const [locationFilter, setLocationFilter] = useState<string[]>([]);
   const [merchFilter, setMerchFilter] = useState<string[]>([]);
   const [noticeDateFilter, setNoticeDateFilter] = useState<string | null>(
@@ -57,6 +60,34 @@ export default function OrganizerFormPage() {
   }
 
   const undoHistory = useUndoHistory();
+  const tabControls = useApplicationTabs(formId, undoHistory.push);
+  const activeTab = tabControls.active;
+  const order = activeTab.order;
+  const needsSetup = activeTab.appIds === null;
+
+  function fillTab(appIds: string[], nextOrder: Order) {
+    tabControls.update(activeTab.id, { appIds, order: nextOrder });
+    // Clear header filters so every added application shows
+    setStatusFilter("all");
+    setSearchQuery("");
+    setLocationFilter([]);
+    setMerchFilter([]);
+    setNoticeDateFilter(null);
+  }
+
+  // Live tabs already contain every application, so they're left out
+  const addToTabs = tabControls.tabs.filter(
+    (t) => t.id !== activeTab.id && !t.hidden && t.appIds !== "all",
+  );
+
+  function addToTab(tabId: string, appId: string) {
+    const tab = tabControls.tabs.find((t) => t.id === tabId);
+    if (!tab || tab.appIds === "all") return;
+    const ids = tab.appIds ?? [];
+    if (ids.includes(appId)) return;
+    tabControls.update(tabId, { appIds: [...ids, appId] });
+  }
+
   async function load() {
     setLoading(true);
     setErrorMsg(null);
@@ -119,7 +150,7 @@ export default function OrganizerFormPage() {
     }
   }
 
-    /** Saves notes optimistically; reverts and returns false if the save fails */
+  /** Saves notes optimistically; reverts and returns false if the save fails */
   async function saveNotes(id: string, notes: string, revertTo: string) {
     setErrorMsg(null);
     setApps((prev) => prev.map((a) => (a.id === id ? { ...a, organizerNotes: notes } : a)));
@@ -201,11 +232,13 @@ export default function OrganizerFormPage() {
     return Array.from(set).sort();
   }, [apps]);
 
+  const tabApps = useMemo(() => appsInTab(activeTab, apps), [activeTab, apps]);
+
   const filteredApps = useMemo(() => {
     let result =
       statusFilter === "all"
-        ? apps
-        : apps.filter((a) => a.status === statusFilter);
+        ? tabApps
+        : tabApps.filter((a) => a.status === statusFilter);
 
     const q = searchQuery.trim().toLowerCase();
     if (q) {
@@ -269,7 +302,7 @@ export default function OrganizerFormPage() {
 
     return sorted;
   }, [
-    apps,
+    tabApps,
     statusFilter,
     searchQuery,
     locationFilter,
@@ -290,7 +323,7 @@ export default function OrganizerFormPage() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       order={order}
-      onOrderChange={setOrder}
+      onOrderChange={tabControls.setOrder}
       locationOptions={locationOptions}
       locationFilter={locationFilter}
       onLocationFilterChange={setLocationFilter}
@@ -324,21 +357,48 @@ export default function OrganizerFormPage() {
           />
         ) : renderHeader()}
 
-        <div className={selectedApp ? "hidden" : "relative flex min-h-0 flex-1 flex-col pb-2"}>
-          <ApplicationsTable
-            formId={formId}
-            apps={filteredApps}
-            fields={fields}
-            loading={loading}
-            errorMsg={errorMsg}
-            updatingId={updatingId}
-            onStatusChange={changeStatus}
-            onSelectApplicant={setSelectedApp}
-            onDelete={deleteApplication}
-            onHistory={undoHistory.push}
-            onNotesChange={changeNotes}
-            viewOnly={viewOnly}
-          />
+        <div data-overflow={tabsOverflow} className={selectedApp ? "hidden" : "group/tabs relative isolate flex min-h-0 flex-1 flex-col pb-2"}>
+          {errorMsg && (
+            <div className="mb-2 shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              {errorMsg}
+            </div>
+          )}
+
+          <ApplicationTabs controls={tabControls} viewOnly={viewOnly} onOverflowChange={setTabsOverflow} />
+
+          {needsSetup && (
+            <TabSetup
+              key={activeTab.id}
+              formId={formId}
+              apps={apps}
+              tabs={tabControls.tabs}
+              dateField={dateField}
+              locationOptions={locationOptions}
+              merchOptions={merchOptions}
+              viewOnly={viewOnly}
+              onAdd={fillTab}
+            />
+          )}
+
+          {/* Stays mounted during setup so its undo history keeps working */}
+          <div className={needsSetup ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+            <ApplicationsTable
+              formId={formId}
+              apps={filteredApps}
+              addToTabs={addToTabs}
+              onAddToTab={addToTab}
+              fields={fields}
+              loading={loading}
+              errorMsg={null}
+              updatingId={updatingId}
+              onStatusChange={changeStatus}
+              onSelectApplicant={setSelectedApp}
+              onDelete={deleteApplication}
+              onHistory={undoHistory.push}
+              onNotesChange={changeNotes}
+              viewOnly={viewOnly}
+            />
+          </div>
         </div>
       </div>
     </div>

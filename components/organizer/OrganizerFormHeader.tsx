@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Order, StatusFilter } from "./ApplicationsTable";
-import { ArrowLeft, Eye, Filter, Pencil, Search, X } from "lucide-react";
+import { useStatusOptions } from "./StatusSelect";
+import { ArrowLeft, Eye, Filter, Pencil, Search } from "lucide-react";
 import CheckIcon from "@/components/icons/CheckIcon";
-import ArrowDown from "@/components/icons/ArrowDown";
+import DeleteIcon from "@/components/icons/DeleteIcon";
+import FilterDropdown from "./FilterDropdown";
 
 export type ViewModeControls = {
   viewOnly: boolean;
@@ -47,20 +49,6 @@ function statusDotColor(status?: string | null) {
   }
 }
 
-const STATUS_OPTIONS: { value: Exclude<StatusFilter, "all">; label: string }[] = [
-  { value: "pending", label: "Pending" },
-  { value: "accepted", label: "Accept" },
-  { value: "rejected", label: "Reject" },
-];
-
-function statusChipLabel(value: StatusFilter) {
-  return STATUS_OPTIONS.find((o) => o.value === value)?.label ?? value;
-}
-
-const selectClass =
-  "h-8 w-full cursor-pointer appearance-none rounded-lg border border-zinc-200 bg-white pl-2 pr-7 text-sm text-zinc-600 outline-none";
-const selectArrowClass =
-  "pointer-events-none absolute right-[10px] top-1/2 -translate-y-1/2";
 /** Shared look for the header's round icon buttons */
 const iconButtonClass =
   "flex h-[36px] w-[36px] items-center justify-center rounded-full text-[#A5A5A5] transition-colors hover:bg-black/5 hover:text-[#262626] disabled:text-[#D3D3D3] disabled:hover:bg-transparent";
@@ -109,6 +97,7 @@ export default function OrganizerFormHeader({
   noticeDateFilter: string | null;
   onNoticeDateFilterChange: (value: string | null) => void;
 }) {
+  const [statusOptions] = useStatusOptions(formId);
   const [form, setForm] = useState<FormMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -163,7 +152,7 @@ export default function OrganizerFormHeader({
     if (statusFilter !== "all") {
       chips.push({
         key: `status:${statusFilter}`,
-        label: statusChipLabel(statusFilter),
+        label: statusOptions.find((o) => o.key === statusFilter)?.label ?? "Unknown status",
         onRemove: () => onStatusFilterChange("all"),
       });
     }
@@ -194,7 +183,7 @@ export default function OrganizerFormHeader({
 
     return chips;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, locationFilter, merchFilter, noticeDateFilter]);
+  }, [statusFilter, statusOptions, locationFilter, merchFilter, noticeDateFilter]);
 
   const visibleChips = activeChips.slice(0, 3);
   const extraChipCount = activeChips.length - visibleChips.length;
@@ -315,12 +304,7 @@ export default function OrganizerFormHeader({
               className="group flex h-[25px] items-center gap-[6px] rounded-full border border-[#A5A5A5] px-[20px] text-[15px] leading-none hover:border-[#262626]"
             >
               {chip.label}
-              <X
-                size={12}
-                strokeWidth={1.5}
-                aria-hidden
-                className="-mr-[8px] hidden text-[#A5A5A5] group-hover:block group-focus-visible:block"
-              />
+              <DeleteIcon className="-mr-[8px] hidden shrink-0 text-[#A5A5A5] group-hover:block group-focus-visible:block" />
             </button>
           ))}
 
@@ -354,7 +338,7 @@ export default function OrganizerFormHeader({
                   className="fixed inset-0 z-30"
                   onClick={() => setFilterOpen(false)}
                 />
-                <div className="absolute right-0 top-11 z-40 flex divide-x divide-zinc-100 rounded-2xl bg-white p-5 text-sm shadow-[0_4px_25px_rgba(0,0,0,0.08)]">
+                <div className="absolute right-0 top-11 z-40 flex divide-x divide-[#DEDEDE] rounded-2xl bg-white p-5 text-sm shadow-[0_4px_25px_rgba(0,0,0,0.08)]">
                   {/* Order */}
                   <div className="flex w-40 flex-col gap-3 pr-5">
                     <p className="font-medium text-zinc-800">Order</p>
@@ -367,6 +351,7 @@ export default function OrganizerFormHeader({
                       ).map((opt) => (
                         <button
                           key={opt.value}
+                          type="button"
                           onClick={() => onOrderChange(opt.value)}
                           className="flex items-center gap-2 text-left text-zinc-600 hover:text-zinc-900"
                         >
@@ -380,32 +365,35 @@ export default function OrganizerFormHeader({
                   </div>
 
                   {/* Status */}
-                  <div className="flex w-36 flex-col gap-3 px-5">
+                  <div className="flex w-44 flex-col gap-3 px-5">
                     <div className="flex items-center justify-between">
                       <p className="font-medium text-zinc-800">Status</p>
-                      <button
-                        aria-label="Clear status filter"
-                        onClick={() => onStatusFilterChange("all")}
-                        className="text-zinc-400 hover:text-zinc-700"
-                      >
-                        ×
-                      </button>
+                      {statusFilter !== "all" && (
+                        <button
+                          type="button"
+                          aria-label="Clear status filter"
+                          onClick={() => onStatusFilterChange("all")}
+                          className="text-zinc-400 hover:text-zinc-700"
+                        >
+                          <DeleteIcon />
+                        </button>
+                      )}
                     </div>
                     <div className="flex flex-col gap-2">
-                      {STATUS_OPTIONS.map((opt) => (
+                      {statusOptions.map((opt) => (
                         <button
-                          key={opt.value}
+                          key={opt.key}
+                          type="button"
+                          title={opt.label}
                           onClick={() =>
-                            onStatusFilterChange(
-                              statusFilter === opt.value ? "all" : opt.value,
-                            )
+                            onStatusFilterChange(statusFilter === opt.key ? "all" : opt.key)
                           }
                           className="flex items-center gap-2 text-left text-zinc-600 hover:text-zinc-900"
                         >
                           <span className="flex w-3 shrink-0 items-center justify-center">
-                            {statusFilter === opt.value && <CheckIcon />}
+                            {statusFilter === opt.key && <CheckIcon />}
                           </span>
-                          {opt.label}
+                          <span className="truncate">{opt.label}</span>
                         </button>
                       ))}
                     </div>
@@ -415,37 +403,27 @@ export default function OrganizerFormHeader({
                   <div className="flex w-48 flex-col gap-3 px-5">
                     <div className="flex items-center justify-between">
                       <p className="font-medium text-zinc-800">Location</p>
-                      <button
-                        aria-label="Clear location filter"
-                        onClick={() => onLocationFilterChange([])}
-                        className="text-zinc-400 hover:text-zinc-700"
-                      >
-                        ×
-                      </button>
+                      {locationFilter.length > 0 && (
+                        <button
+                          type="button"
+                          aria-label="Clear location filter"
+                          onClick={() => onLocationFilterChange([])}
+                          className="text-zinc-400 hover:text-zinc-700"
+                        >
+                          <DeleteIcon />
+                        </button>
+                      )}
                     </div>
-                    <div className="relative">
-                      <select
-                        value=""
-                        onChange={(e) => {
-                          if (e.target.value) toggleLocation(e.target.value);
-                        }}
-                        className={selectClass}
-                      >
-                        <option value="">Select</option>
-                        {locationOptions
-                          .filter((loc) => !locationFilter.includes(loc))
-                          .map((loc) => (
-                            <option key={loc} value={loc}>
-                              {loc}
-                            </option>
-                          ))}
-                      </select>
-                      <ArrowDown color="#262626" className={selectArrowClass} />
-                    </div>
+                    <FilterDropdown
+                      label="Location"
+                      options={locationOptions.filter((loc) => !locationFilter.includes(loc))}
+                      onPick={toggleLocation}
+                    />
                     <div className="flex flex-col gap-2">
                       {locationFilter.map((loc) => (
                         <button
                           key={loc}
+                          type="button"
                           onClick={() => toggleLocation(loc)}
                           className="flex items-center gap-2 text-left text-zinc-600 hover:text-zinc-900"
                         >
@@ -465,39 +443,29 @@ export default function OrganizerFormHeader({
                   <div className="flex w-48 flex-col gap-3 px-5">
                     <div className="flex items-center justify-between">
                       <p className="font-medium text-zinc-800">Merchandise</p>
-                      <button
-                        aria-label="Clear merchandise filter"
-                        onClick={() => onMerchFilterChange([])}
-                        className="text-zinc-400 hover:text-zinc-700"
-                      >
-                        ×
-                      </button>
+                      {merchFilter.length > 0 && (
+                        <button
+                          type="button"
+                          aria-label="Clear merchandise filter"
+                          onClick={() => onMerchFilterChange([])}
+                          className="text-zinc-400 hover:text-zinc-700"
+                        >
+                          <DeleteIcon />
+                        </button>
+                      )}
                     </div>
-                    <div className="relative">
-                      <select
-                        value=""
-                        onChange={(e) => {
-                          if (e.target.value) toggleMerch(e.target.value);
-                        }}
-                        className={selectClass}
-                      >
-                        <option value="">Select</option>
-                        {merchOptions
-                          .filter((tag) => !merchFilter.includes(tag))
-                          .map((tag) => (
-                            <option key={tag} value={tag}>
-                              {tag}
-                            </option>
-                          ))}
-                      </select>
-                      <ArrowDown color="#262626" className={selectArrowClass} />
-                    </div>
+                    <FilterDropdown
+                      label="Merchandise"
+                      options={merchOptions.filter((tag) => !merchFilter.includes(tag))}
+                      onPick={toggleMerch}
+                    />
                     <div className="flex flex-wrap gap-2">
                       {merchFilter.map((tag) => (
                         <button
                           key={tag}
+                          type="button"
                           onClick={() => toggleMerch(tag)}
-                          className="rounded-full border border-zinc-300 bg-zinc-100 px-3 py-1 text-xs text-zinc-800"
+                          className="rounded-full border border-[#A5A5A5] px-3 py-1 text-xs text-zinc-800"
                         >
                           {tag}
                         </button>
@@ -515,21 +483,25 @@ export default function OrganizerFormHeader({
                         <p className="font-medium text-zinc-800">
                           Earliest Notice Date
                         </p>
-                        <button
-                          aria-label="Clear notice date filter"
-                          onClick={() => onNoticeDateFilterChange(null)}
-                          className="text-zinc-400 hover:text-zinc-700"
-                        >
-                          ×
-                        </button>
+                        {noticeDateFilter && (
+                          <button
+                            type="button"
+                            aria-label="Clear notice date filter"
+                            onClick={() => onNoticeDateFilterChange(null)}
+                            className="text-zinc-400 hover:text-zinc-700"
+                          >
+                            <DeleteIcon />
+                          </button>
+                        )}
                       </div>
                       <input
                         type="date"
+                        aria-label="Earliest Notice Date"
                         value={noticeDateFilter ?? ""}
                         onChange={(e) =>
                           onNoticeDateFilterChange(e.target.value || null)
                         }
-                        className="h-8 rounded-lg border border-zinc-200 bg-white px-2 text-sm text-zinc-600 outline-none"
+                        className="h-8 rounded-lg border border-[#A5A5A5] bg-white px-2 text-sm text-zinc-600 outline-none"
                       />
                     </div>
                   )}
@@ -573,6 +545,6 @@ export default function OrganizerFormHeader({
           )}
         </div>
       </div>
-    </div>
+    </div >
   );
 }

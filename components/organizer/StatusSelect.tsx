@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Pencil, Plus } from "lucide-react";
 import ArrowDown from "@/components/icons/ArrowDown";
 import { HIGHLIGHT_COLORS, type HighlightColor } from "./highlightColors";
+import DeleteIcon from "@/components/icons/DeleteIcon";
 
 export type StatusOption = { key: string; label: string; color: string };
 
@@ -46,8 +47,8 @@ function borderFor(color: string) {
 export const DEFAULT_STATUS_OPTIONS: StatusOption[] = [
   { key: "pending", label: "Pending", color: tintOf("grey") },
   { key: "accepted", label: "Accept", color: tintOf("green") },
-  { key: "rejected", label: "Reject", color: tintOf("red") },
   { key: "waitlist", label: "Waitlist", color: tintOf("orange") },
+  { key: "rejected", label: "Reject", color: tintOf("red") },
   { key: "declined", label: "Declined", color: tintOf("grey") },
 ];
 
@@ -228,6 +229,11 @@ export default function StatusSelect({
     setNewKey(key);
   };
 
+  const deleteLabel = (key: string) => {
+    setDraft((d) => d.filter((x) => x.key !== key));
+    setColorFor(null);
+  };
+
   const setDraftColor = (key: string, color: string) => {
     setDraft((d) => d.map((x) => (x.key === key ? { ...x, color } : x)));
     setColorFor(null);
@@ -249,6 +255,7 @@ export default function StatusSelect({
     const cleaned = draft
       .map((o) => ({ ...o, label: o.label.trim() || options.find((x) => x.key === o.key)?.label || "" }))
       .filter((o) => o.label);
+    if (cleaned.length === 0) return;
     onSaveOptions(cleaned);
     setEditing(false);
     setColorFor(null);
@@ -270,7 +277,7 @@ export default function StatusSelect({
         style={{ backgroundColor: current?.color ?? GREY.tint }}
         className={`flex h-[26px] items-center justify-between gap-[8px] rounded-full pl-[15px] pr-[14px] text-[#262626] outline-none transition-colors disabled:opacity-60 ${className}`}
       >
-        <span className="truncate">{current?.label ?? value}</span>
+        <span className="truncate">{current?.label ?? (value ? "Unknown status" : "")}</span>
         <ArrowDown className={`shrink-0 text-black/40 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
@@ -302,7 +309,7 @@ export default function StatusSelect({
                     moveTo(i);
                   }}
                   onDragEnd={() => (dragIndex.current = null)}
-                  className={`${rowClass} relative cursor-grab active:cursor-grabbing hover:bg-[#F7F7F7]`}
+                  className={`${rowClass} group/option relative cursor-grab active:cursor-grabbing hover:bg-[#F7F7F7]`}
                 >
                   {/* Swatch: hover (or click) opens the color picker to the left */}
                   <span
@@ -363,6 +370,19 @@ export default function StatusSelect({
                     onKeyDown={(e) => e.key === "Enter" && saveEdit()}
                     className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-[#A5A5A5]"
                   />
+
+                  {/* New applications start as Pending, so it always stays */}
+                  {o.key !== "pending" && draft.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${o.label || "label"}`}
+                      title="Delete"
+                      onClick={() => deleteLabel(o.key)}
+                      className="shrink-0 cursor-pointer rounded-full p-1 text-[#A5A5A5] opacity-0 hover:text-[#262626] focus-visible:opacity-100 group-hover/option:opacity-100"
+                    >
+                      <DeleteIcon />
+                    </button>
+                  )}
                 </div>
               ) : (
                 <button
